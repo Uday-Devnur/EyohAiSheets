@@ -1,0 +1,23 @@
+{
+  "compilerOptions": {
+    /* Build Options */
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "node",
+    "outDir": "./dist",       // CRITICAL: Tells TSC where to put the compiled files.
+    "declaration": true,      // CRITICAL: Creates the .d.ts type definition files.
+    
+    /* Interoperability */
+    "esModuleInterop": true,
+    "forceConsistentCasingInFileNames": true,
+    
+    /* Type Checking */
+    "strict": true,
+    "types": ["node"],
+
+    /* Other */
+    "skipLibCheck": true
+  },
+  "include": ["src"],          // CRITICAL: Tells TSC which folder to compile.
+  "exclude": ["node_modules", "dist"] // Tells TSC to ignore these folders.
+}

@@ -1,0 +1,42 @@
+{
+  "name": "@dheyoai/heyojs",
+  "version": "1.0.0",
+  "description": "API client for the Dwarpaal project",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": "./dist/index.js",
+      "require": "./dist/index.js",
+      "types": "./dist/index.d.ts"
+    }
+  },
+  "scripts": {
+    "generate:api": "oazapfts ../../crates/dwarapi/swagger.yaml -o ./src/generated.ts --optimistic > src/generated.ts",
+    "generate:wrapper": "node ./create-wrapper.mjs",
+    "generate": "pnpm generate:api && pnpm generate:wrapper",
+    "build": "rimraf dist && tsc",
+    "dev": "tsc --watch",
+    "prepublishOnly": "pnpm build"
+  },
+  "files": [
+    "dist"
+  ],
+  "devDependencies": {
+    "@babel/parser": "^7.28.4",
+    "@babel/traverse": "^7.28.4",
+    "@types/babel__traverse": "^7.28.0",
+    "@types/jest": "^29.5.14",
+    "@types/js-yaml": "^4.0.9",
+    "@types/node": "^24.3.0",
+    "dotenv": "^17.2.1",
+    "glob": "^11.0.3",
+    "js-yaml": "^4.1.0",
+    "oazapfts": "6.3.1",
+    "rimraf": "^5.0.0",
+    "typescript": "^5.2.2"
+  },
+  "dependencies": {
+    "@oazapfts/runtime": "^1.0.4"
+  }
+}
