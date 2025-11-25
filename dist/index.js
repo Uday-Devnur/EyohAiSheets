@@ -1,8 +1,8 @@
 var GasEntry = (function (exports) {
     'use strict';
 
-    // Simple API client for Google Apps Script
-    // Uses UrlFetchApp directly - no external dependencies needed
+    // Auto-generated API client from swagger.yaml
+    // Simple API client for Google Apps Script - uses UrlFetchApp directly
     let config = {
         baseURL: 'https://api.dheyo.ai'
     };
@@ -30,31 +30,259 @@ var GasEntry = (function (exports) {
         const responseCode = response.getResponseCode();
         const responseText = response.getContentText();
         if (responseCode >= 200 && responseCode < 300) {
-            return JSON.parse(responseText);
+            try {
+                return JSON.parse(responseText);
+            }
+            catch {
+                return responseText;
+            }
         }
         else {
             throw new Error(`API Error ${responseCode}: ${responseText}`);
         }
     }
-    // API Methods
+    function buildQueryString(params) {
+        const filtered = Object.entries(params).filter(([_, v]) => v !== undefined && v !== null);
+        return filtered.length > 0
+            ? '?' + filtered.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&')
+            : '';
+    }
+    // API Client organized by resource
     const api = {
         auth: {
-            me: () => makeRequest('/v1/auth/me', { method: 'get' })
+            googleLogin: () => makeRequest('/v1/auth/google', { method: 'get' }),
+            googleCallback: (body) => makeRequest('/v1/auth/google/callback', {
+                method: 'post',
+                payload: JSON.stringify(body)
+            }),
+            me: () => makeRequest('/v1/auth/me', { method: 'get' }),
         },
         users: {
+            accountStatus: () => makeRequest('/v1/users/account_status', { method: 'get' }),
             getUsage: (userId) => makeRequest(`/v1/users/${userId}/usage`, { method: 'get' }),
-            accountStatus: () => makeRequest('/v1/users/account_status', { method: 'get' })
+        },
+        apiKeys: {
+            create: (body) => makeRequest('/v1/api-keys', {
+                method: 'post',
+                payload: JSON.stringify(body)
+            }),
+            list: () => makeRequest('/v1/api-keys', { method: 'get' }),
+            delete: (id) => makeRequest(`/v1/api-keys/${id}`, { method: 'delete' }),
+        },
+        labels: {
+            getGenerations: (params) => makeRequest(`/v1/labels/generations${buildQueryString(params || {})}`, { method: 'get' }),
         },
         generations: {
-            list: (params) => {
-                const queryParams = params ? '?' + Object.entries(params)
-                    .filter(([_, v]) => v !== undefined)
-                    .map(([k, v]) => `${k}=${v}`)
-                    .join('&') : '';
-                return makeRequest(`/v1/generations${queryParams}`, { method: 'get' });
+            create: (body) => makeRequest('/v1/generations', {
+                method: 'post',
+                payload: JSON.stringify(body)
+            }),
+            list: (params) => makeRequest(`/v1/generations${buildQueryString(params || {})}`, { method: 'get' }),
+            getById: (id) => makeRequest(`/v1/generations/${id}`, { method: 'get' }),
+            delete: (id) => makeRequest(`/v1/generations/${id}`, { method: 'delete' }),
+            getPublic: (id) => makeRequest(`/v1/generations/${id}/public`, { method: 'get' }),
+            like: (id) => makeRequest(`/v1/generations/${id}/like`, { method: 'post' }),
+            unlike: (id) => makeRequest(`/v1/generations/${id}/like`, { method: 'delete' }),
+            getLikesCount: (id) => makeRequest(`/v1/generations/${id}/likes/count`, { method: 'get' }),
+            listLiked: (params) => makeRequest(`/v1/users/me/liked-generations${buildQueryString(params || {})}`, { method: 'get' }),
+            editImage: (body) => makeRequest('/v1/generations/edit_image', {
+                method: 'post',
+                payload: JSON.stringify(body)
+            }),
+            getEditedImages: (generationId, sequenceId) => makeRequest(`/v1/generations/edit_image/${generationId}/${sequenceId}`, { method: 'get' }),
+            promptEnhancer: (body) => makeRequest('/v1/generations/prompt_enhancer', {
+                method: 'post',
+                payload: JSON.stringify(body)
+            }),
+            captioning: (body) => makeRequest('/v1/generations/captioning', {
+                method: 'post',
+                payload: JSON.stringify(body)
+            }),
+            createHuman: (body) => makeRequest('/v1/generations/human', {
+                method: 'post',
+                payload: JSON.stringify(body)
+            }),
+        },
+        models: {
+            list: (params) => makeRequest(`/v1/models${buildQueryString(params || {})}`, { method: 'get' }),
+            getById: (id) => makeRequest(`/v1/models/${id}`, { method: 'get' }),
+        },
+        files: {
+            upload: (formData) => makeRequest('/v1/files', {
+                method: 'post',
+                payload: formData,
+                contentType: 'multipart/form-data'
+            }),
+            list: () => makeRequest('/v1/files', { method: 'get' }),
+            delete: (fileId) => makeRequest(`/v1/files/${fileId}`, { method: 'delete' }),
+            checkExists: (fileHash) => makeRequest(`/v1/files/hash/${fileHash}`, { method: 'get' }),
+        },
+        datasets: {
+            create: (body) => makeRequest('/v1/datasets', {
+                method: 'post',
+                payload: JSON.stringify(body)
+            }),
+            list: (params) => makeRequest(`/v1/datasets${buildQueryString(params || {})}`, { method: 'get' }),
+            getById: (datasetId) => makeRequest(`/v1/datasets/${datasetId}`, { method: 'get' }),
+            update: (datasetId, body) => makeRequest(`/v1/datasets/${datasetId}`, {
+                method: 'patch',
+                payload: JSON.stringify(body)
+            }),
+            delete: (datasetId) => makeRequest(`/v1/datasets/${datasetId}`, { method: 'delete' }),
+            records: {
+                create: (datasetId, body) => makeRequest(`/v1/datasets/${datasetId}/records`, {
+                    method: 'post',
+                    payload: JSON.stringify(body)
+                }),
+                list: (datasetId, params) => makeRequest(`/v1/datasets/${datasetId}/records${buildQueryString(params || {})}`, { method: 'get' }),
+                update: (datasetId, recordId, body) => makeRequest(`/v1/datasets/${datasetId}/records/${recordId}`, {
+                    method: 'patch',
+                    payload: JSON.stringify(body)
+                }),
+                delete: (datasetId, recordId) => makeRequest(`/v1/datasets/${datasetId}/records/${recordId}`, { method: 'delete' }),
+            }
+        },
+        sequences: {
+            list: () => makeRequest('/v1/sequences', { method: 'get' }),
+            create: (body) => makeRequest('/v1/sequences', {
+                method: 'post',
+                payload: JSON.stringify(body)
+            }),
+            getById: (sequenceId) => makeRequest(`/v1/sequences/${sequenceId}`, { method: 'get' }),
+            update: (sequenceId, body) => makeRequest(`/v1/sequences/${sequenceId}`, {
+                method: 'patch',
+                payload: JSON.stringify(body)
+            }),
+            delete: (sequenceId) => makeRequest(`/v1/sequences/${sequenceId}`, { method: 'delete' }),
+            listDatasets: (sequenceId, params) => makeRequest(`/v1/sequences/${sequenceId}/datasets${buildQueryString(params || {})}`, { method: 'get' }),
+            addGenerations: (sequenceId, body) => makeRequest(`/v1/sequences/${sequenceId}/generations`, {
+                method: 'post',
+                payload: JSON.stringify(body)
+            }),
+            removeGeneration: (sequenceId, generationId) => makeRequest(`/v1/sequences/${sequenceId}/generations/${generationId}`, { method: 'delete' }),
+            listFinetunings: (sequenceId) => makeRequest(`/v1/sequences/${sequenceId}/finetunings`, { method: 'get' }),
+        },
+        playlists: {
+            list: () => makeRequest('/v1/playlists', { method: 'get' }),
+            create: (body) => makeRequest('/v1/playlists', {
+                method: 'post',
+                payload: JSON.stringify(body)
+            }),
+            getById: (playlistId) => makeRequest(`/v1/playlists/${playlistId}`, { method: 'get' }),
+            update: (playlistId, body) => makeRequest(`/v1/playlists/${playlistId}`, {
+                method: 'patch',
+                payload: JSON.stringify(body)
+            }),
+            delete: (playlistId) => makeRequest(`/v1/playlists/${playlistId}`, { method: 'delete' }),
+            addGenerations: (playlistId, body) => makeRequest(`/v1/playlists/${playlistId}/generations`, {
+                method: 'post',
+                payload: JSON.stringify(body)
+            }),
+            removeGeneration: (playlistId, generationId) => makeRequest(`/v1/playlists/${playlistId}/generations/${generationId}`, { method: 'delete' }),
+            getShared: (shareToken) => makeRequest(`/v1/playlists/shared/${shareToken}`, { method: 'get' }),
+        },
+        finetuning: {
+            baseModels: () => makeRequest('/v1/finetuning/base-models', { method: 'get' }),
+            trigger: (body) => makeRequest('/v1/finetuning', {
+                method: 'post',
+                payload: JSON.stringify(body)
+            }),
+            list: () => makeRequest('/v1/finetuning', { method: 'get' }),
+            getById: (id) => makeRequest(`/v1/finetuning/${id}`, { method: 'get' }),
+            getStatus: (id) => makeRequest(`/v1/finetuning/${id}/status`, { method: 'get' }),
+            triggerBatch: (body) => makeRequest('/v1/easy_finetuning', {
+                method: 'post',
+                payload: JSON.stringify(body)
+            }),
+        },
+        loraModels: {
+            list: (params) => makeRequest(`/v1/lora-models${buildQueryString(params || {})}`, { method: 'get' }),
+            updateName: (body) => makeRequest('/v1/lora-models', {
+                method: 'post',
+                payload: JSON.stringify(body)
+            }),
+            getById: (id) => makeRequest(`/v1/lora-models/${id}`, { method: 'get' }),
+            toggleVisibility: (id, body) => makeRequest(`/v1/lora-models/${id}/visibility`, {
+                method: 'patch',
+                payload: JSON.stringify(body)
+            }),
+            softDelete: (id) => makeRequest(`/v1/lora-models/${id}`, { method: 'delete' }),
+        },
+        billing: {
+            subscriptions: {
+                list: () => makeRequest('/v1/subscriptions', { method: 'get' }),
+                getById: (subscriptionId) => makeRequest(`/v1/subscriptions/${subscriptionId}`, { method: 'get' }),
+                cancel: (subscriptionId) => makeRequest(`/v1/subscriptions/${subscriptionId}`, { method: 'delete' }),
             },
-            getById: (id) => makeRequest(`/v1/generations/${id}`, { method: 'get' })
-        }
+            wallets: {
+                list: () => makeRequest('/v1/wallets', { method: 'get' }),
+                getById: (walletId) => makeRequest(`/v1/wallets/${walletId}`, { method: 'get' }),
+                addCredits: (walletId, body) => makeRequest(`/v1/wallets/${walletId}/credits`, {
+                    method: 'post',
+                    payload: JSON.stringify(body)
+                }),
+                getCheckoutUrl: () => makeRequest('/v1/wallets/recharge/checkout-url', { method: 'get' }),
+            }
+        },
+        admin: {
+            users: {
+                getUsage: (userId) => makeRequest(`/v1/admin/users/${userId}/usage`, { method: 'get' }),
+                setLimits: (body) => makeRequest('/v1/admin/user-limits', {
+                    method: 'post',
+                    payload: JSON.stringify(body)
+                }),
+                getLimits: (userId) => makeRequest(`/v1/admin/user-limits/${userId}`, { method: 'get' }),
+                changeGenPermission: (body) => makeRequest('/v1/admin/changegenpermission', {
+                    method: 'post',
+                    payload: JSON.stringify(body)
+                }),
+                listActivationStatus: () => makeRequest('/v1/admin/users/activation_status', { method: 'get' }),
+                changeRole: (body) => makeRequest('/v1/admin/changerole', {
+                    method: 'post',
+                    payload: JSON.stringify(body)
+                }),
+                getRole: (id) => makeRequest(`/v1/admin/getuserrole/${id}`, { method: 'get' }),
+            },
+            generations: {
+                list: (params) => makeRequest(`/v1/admin/generations${buildQueryString(params || {})}`, { method: 'get' }),
+                create: (body) => makeRequest('/v1/admin/generations', {
+                    method: 'post',
+                    payload: JSON.stringify(body)
+                }),
+                getLog: (id) => makeRequest(`/v1/admin/generations/log/${id}`, { method: 'get' }),
+            },
+            playlists: {
+                list: () => makeRequest('/v1/admin/playlists', { method: 'get' }),
+                create: (body) => makeRequest('/v1/admin/playlists', {
+                    method: 'post',
+                    payload: JSON.stringify(body)
+                }),
+                assignLabel: (body) => makeRequest('/v1/admin/playlists/assignlabel', {
+                    method: 'post',
+                    payload: JSON.stringify(body)
+                }),
+                addGenerations: (playlistId, body) => makeRequest(`/v1/admin/playlists/${playlistId}/generations`, {
+                    method: 'post',
+                    payload: JSON.stringify(body)
+                }),
+                delete: (playlistId) => makeRequest(`/v1/admin/playlists/${playlistId}`, { method: 'delete' }),
+            },
+            models: {
+                list: (params) => makeRequest(`/v1/admin/models${buildQueryString(params || {})}`, { method: 'get' }),
+                enable: (id) => makeRequest(`/v1/admin/models/${id}/enable`, { method: 'post' }),
+                disable: (id) => makeRequest(`/v1/admin/models/${id}/disable`, { method: 'post' }),
+            },
+            loraModels: {
+                list: (params) => makeRequest(`/v1/admin/lora-models${buildQueryString(params || {})}`, { method: 'get' }),
+                getById: (id) => makeRequest(`/v1/admin/lora-models/${id}`, { method: 'get' }),
+            },
+            finetuning: {
+                listJobs: () => makeRequest('/v1/admin/finetuning/jobs', { method: 'get' }),
+                listLatestStatus: () => makeRequest('/v1/admin/finetuning/status/latest', { method: 'get' }),
+                getTimeline: (params) => makeRequest(`/v1/admin/finetuning/timeline${buildQueryString(params || {})}`, { method: 'get' }),
+                getTree: (params) => makeRequest(`/v1/admin/finetuning/tree${buildQueryString(params || {})}`, { method: 'get' }),
+            }
+        },
     };
 
     // --- FEATURE 1: Custom Formula (MUST BE SYNC) ---

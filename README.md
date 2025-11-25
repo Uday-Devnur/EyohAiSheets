@@ -1,31 +1,47 @@
 # EyohSheet - Dheyo AI Google Sheets Integration
 
-A Google Apps Script add-on that brings Dheyo AI's powerful image generation capabilities directly into Google Sheets. View your AI-generated images, track generations, and monitor usage—all within your spreadsheet.
+A Google Apps Script integration that brings the full power of Dheyo AI's API directly into Google Sheets. Create custom functions to fetch generations, check usage, manage models, and more—all within your spreadsheet.
 
-## Features
+## ✨ Features
 
-### Custom Functions
+### 🔧 Custom Functions
+Write your own custom functions using the comprehensive API client:
 
-- **`=getem()`** - Fetch your recent AI generations (returns URLs)
-- **`=GET_USER_USAGE(userId)`** - Check usage metrics for any user
+- **`GET_MY_GENERATIONS()`** - Fetch your recent AI generations
+- **`GET_USER_USAGE(userId)`** - Check usage metrics
+- Or create any custom function you need using the full API!
 
-### Menu Actions
+### 📋 Menu Actions
+- **Refresh Data** - Get your user profile and authentication status
 
-- **Show Generations with Images** - Display your generations with images visible directly in cells (recommended)
-- **Refresh Data** - Quick refresh of your user profile and authentication status
+### 🎯 Full API Access
+The project includes a complete API client generated from your Swagger spec with 50+ endpoints organized by resource:
+- `api.auth.*` - Authentication
+- `api.generations.*` - AI generations
+- `api.models.*` - Model management
+- `api.files.*` - File uploads
+- `api.datasets.*` - Dataset management
+- `api.sequences.*` - Studio sequences
+- `api.playlists.*` - Playlist management
+- `api.finetuning.*` - Model finetuning
+- `api.loraModels.*` - LoRA models
+- `api.billing.*` - Subscriptions & wallets
+- `api.admin.*` - Admin endpoints
 
-## Setup
+## 🚀 Quick Start
 
 ### Prerequisites
-
 - Node.js (v14 or higher)
 - npm
-- Google Apps Script CLI (clasp)
 - A Dheyo AI account and API token
 
 ### Installation
 
-1. **Clone or download this repository**
+1. **Clone the repository**
+   ```bash
+   git clone <repository-url>
+   cd eyohsheet
+   ```
 
 2. **Install dependencies**
    ```bash
@@ -51,167 +67,211 @@ A Google Apps Script add-on that brings Dheyo AI's powerful image generation cap
    - Scroll to Script Properties
    - Add a property:
      - Property: `API_TOKEN`
-     - Value: `your_dheyo_api_token_here`
+     - Value: `your_dheyo_api_token_here` (JWT token from your login)
 
 ### Deployment
 
-1. **Build the project**
-   ```bash
-   npx rollup -c
-   ```
-
-2. **Push to Google Apps Script**
-   ```bash
-   npx clasp push
-   ```
-
-3. **Reload your Google Sheet**
-   - Close and reopen your spreadsheet
-   - You should see a "Dwarpaal" menu appear
-
-## Usage
-
-### Show Generations with Images (Menu Action) - **Recommended**
-
-The best way to view your generations with images is through the menu action.
-
-**Usage:**
-1. Click **Dwarpaal** menu → **Show Generations with Images**
-2. Confirm the prompt
-3. Images will appear directly in your sheet!
-
-**Features:**
-- Images displayed using `=IMAGE()` formulas (actually visible!)
-- Automatic column sizing and row heights
-- Clean formatting with bold headers
-- Clears the active sheet and inserts fresh data
-
-**Result:**
-Your sheet will show a beautiful table with images directly visible in the Gen URL and Uploads columns.
-
----
-
-### getem() - Custom Function
-
-Returns generation data as URLs (images are NOT displayed directly due to Google Sheets limitations).
-
-**Usage:**
-```
-=getem()
+**One-step deploy:**
+```bash
+npm run deploy
 ```
 
-**Returns:**
-| ID | Type | Generation Method | Prompt | Status | Gen URL | Uploads |
-|---|---|---|---|---|---|---|
-| 69e508a6... | image | text-to-image | A hyperrealistic... | completed | https://... | https://... |
-
-**Note:** Custom functions can only return values (strings, numbers), not executable formulas. To see images, use the menu action above or manually wrap URLs with `=IMAGE(F2)`.
-
----
-
-### GET_USER_USAGE(userId)
-
-Check usage metrics for a specific user.
-
-**Usage:**
-```
-=GET_USER_USAGE("user_id_here")
+Or build and push separately:
+```bash
+npm run build
+npm run push
 ```
 
-**Returns:**
-```
-Used: 42
+**Reload your sheet:**
+- Close and reopen your spreadsheet
+- You should see a "Dwarpaal" menu appear
+
+## 📖 Usage
+
+### Using Built-in Custom Functions
+
+**Get your recent generations:**
+```excel
+=GET_MY_GENERATIONS()
 ```
 
-Shows the number of image generations used by the specified user.
+Returns a table with columns:
+| ID | Prompt | Status | Type | Created At |
+|---|---|---|---|---|
 
-## Project Structure
+**Check user usage:**
+```excel
+=GET_USER_USAGE("user-id-here")
+```
+
+Returns: `Used: 42`
+
+### Creating Your Own Custom Functions
+
+Open `src/index.ts` and add new functions using the API client:
+
+```typescript
+/**
+ * Get list of active models
+ * @customfunction
+ */
+export function GET_MODELS() {
+  configureApi({
+    baseURL: 'https://api.dheyo.ai',
+    getToken: () => PropertiesService.getScriptProperties().getProperty('API_TOKEN')
+  });
+
+  const result = api.models.list({ is_active: true, limit: 10 });
+  
+  if (result && result.models) {
+    const headers = ["Name", "Provider", "Type"];
+    const rows = result.models.map((m: any) => [
+      m.name,
+      m.provider,
+      m.model_type?.map((t: any) => t.type).join(', ')
+    ]);
+    return [headers, ...rows];
+  }
+  
+  return [["Error", "No models found"]];
+}
+```
+
+Then deploy:
+```bash
+npm run deploy
+```
+
+And use in your sheet:
+```excel
+=GET_MODELS()
+```
+
+## 🛠️ Development
+
+### Available Scripts
+
+- `npm run build` - Build the project (compile TypeScript)
+- `npm run push` - Push to Google Apps Script
+- `npm run deploy` - Build and push in one command
+- `npm run dev` - Watch mode (auto-rebuild on file changes)
+
+### Recommended Workflow
+
+**For active development:**
+```bash
+# Terminal 1: Watch for changes
+npm run dev
+
+# Terminal 2: Push when ready to test
+npm run push
+```
+
+**For quick updates:**
+```bash
+npm run deploy
+```
+
+### Project Structure
 
 ```
 eyohsheet/
 ├── src/
-│   ├── index.ts              # Main custom functions and menu
-│   ├── api-client.ts         # Dheyo AI API client
-│   ├── gas-client-setup.ts   # Gas client utilities
-│   └── SyncPromise.ts        # Synchronous promise utilities
-├── dist/
-│   ├── index.js              # Compiled output
-│   └── appsscript.json       # Apps Script manifest
-├── rollup.config.mjs         # Build configuration
-├── package.json
-└── README.md
+│   ├── index.ts           # Custom functions and menu
+│   ├── api-client.ts      # Auto-generated API client (50+ endpoints)
+│   └── SyncPromise.ts     # Synchronous promise for custom functions
+├── dist/                  # Compiled output (auto-generated)
+├── swagger.yaml           # API specification
+├── rollup.config.mjs      # Build configuration
+└── package.json
 ```
 
-## API Configuration
+## 🔌 API Client Reference
 
-The project uses the Dheyo AI API with the following endpoints:
+The API client (`src/api-client.ts`) is automatically generated from `swagger.yaml` and includes:
 
-- **Base URL:** `https://api.dheyo.ai`
-- **Authentication:** Bearer token (stored in Script Properties)
-- **Endpoints used:**
-  - `/v1/generations` - List generations
-  - `/v1/auth/me` - User profile
-  - `/v1/users/{userId}/usage` - User usage metrics
-
-## Development
-
-### Building
-
-Compile TypeScript to Google Apps Script compatible JavaScript:
-
-```bash
-npx rollup -c
+### Authentication
+```typescript
+api.auth.me()                          // Get current user
+api.auth.googleLogin()                 // Google OAuth login
 ```
 
-### Testing
+### Generations
+```typescript
+api.generations.list({ limit: 10 })    // List generations
+api.generations.create(body)           // Create generation
+api.generations.getById(id)            // Get by ID
+api.generations.delete(id)             // Delete generation
+api.generations.like(id)               // Like a generation
+api.generations.promptEnhancer(body)   // Enhance prompts
+```
 
-After pushing changes:
+### Models
+```typescript
+api.models.list({ is_active: true })   // List models
+api.models.getById(id)                 // Get model details
+```
 
-1. Open your Google Sheet
-2. Use the custom functions in cells
-3. Check Apps Script logs: Extensions → Apps Script → Executions
+### Files
+```typescript
+api.files.upload(formData)             // Upload file
+api.files.list()                       // List files
+api.files.delete(fileId)               // Delete file
+```
 
-### Local Development
+### Admin (requires admin role)
+```typescript
+api.admin.users.getUsage(userId)       // Get user usage
+api.admin.users.setLimits(body)        // Set user limits
+api.admin.models.enable(id)            // Enable model
+```
 
-The project uses:
-- **TypeScript** for type safety
-- **Rollup** for bundling
-- **Babel** for transpilation
-- **Google Apps Script types** for IntelliSense
+See `src/api-client.ts` for the complete list of endpoints.
 
-## Troubleshooting
+## 🔄 Updating the API Client
 
-### "Please provide a user ID" error
-Make sure you're passing a valid user ID string to `GET_USER_USAGE()`.
+When your API changes:
 
-### "Error: API Error 401"
-Your API token may be invalid or expired. Update it in Script Properties:
-1. Extensions → Apps Script
-2. Project Settings → Script Properties
-3. Update the `API_TOKEN` value
+1. Update `swagger.yaml` with the new spec
+2. Regenerate the client (or ask me to regenerate it)
+3. Deploy:
+   ```bash
+   npm run deploy
+   ```
 
-### Images not displaying
-- Ensure the generation URLs are public and accessible
-- Check that the `=IMAGE()` formula is being processed (it should show as a clickable formula, not plain text)
-- Verify the images exist and haven't expired
+## 🐛 Troubleshooting
 
-### Custom functions not appearing
-- Ensure you've run `npx clasp push`
+### "Unknown function" error
+- Ensure you've run `npm run deploy`
 - Close and reopen your Google Sheet
-- Wait a few moments for Google Sheets to recognize the new functions
+- Check that the function is exported in `src/index.ts`
 
-## Contributing
+### "API Error 401: Unauthorized"
+- Your API token may be invalid or expired
+- Update it in Script Properties:
+  1. Extensions → Apps Script
+  2. Project Settings → Script Properties
+  3. Update the `API_TOKEN` value
 
-This is a private project for Dheyo AI integration. For issues or feature requests, contact the development team.
+### Functions return errors
+- Check Apps Script logs: Extensions → Apps Script → Executions
+- Look for detailed error messages there
 
-## License
+### Build fails
+- Make sure all dependencies are installed: `npm install`
+- Check that TypeScript syntax is valid
 
-ISC
+## 📝 Notes
 
-## Author
+- **Custom functions** in Google Sheets must be synchronous (no `async/await`)
+- **Menu actions** can be asynchronous
+- Keep your API token secure - never commit it to version control
+- The API client uses native `UrlFetchApp` - no external dependencies needed
+
+## 👤 Author
 
 Udaykumar N
 
----
+## 📄 License
 
-**Note:** Keep your API token secure. Never commit it to version control or share it publicly.
+ISC
