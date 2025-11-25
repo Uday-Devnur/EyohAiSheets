@@ -12,8 +12,9 @@ export default {
         footer: `
 function onOpen() { return GasEntry.onOpen.apply(this, arguments); }
 function refreshData() { return GasEntry.refreshData.apply(this, arguments); }
+function showGenerationsWithImages() { return GasEntry.showGenerationsWithImages.apply(this, arguments); }
 function GET_USER_USAGE() { return GasEntry.GET_USER_USAGE.apply(this, arguments); }
-function GET_MY_GENERATIONS() { return GasEntry.GET_MY_GENERATIONS.apply(this, arguments); }
+function getem() { return GasEntry.getem.apply(this, arguments); }
         `
     },
     plugins: [

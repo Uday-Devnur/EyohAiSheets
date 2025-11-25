@@ -6,11 +6,12 @@ A Google Apps Script add-on that brings Dheyo AI's powerful image generation cap
 
 ### Custom Functions
 
-- **`=GET_MY_GENERATIONS()`** - Fetch and display your recent AI generations with images shown directly in cells
+- **`=getem()`** - Fetch your recent AI generations (returns URLs)
 - **`=GET_USER_USAGE(userId)`** - Check usage metrics for any user
 
 ### Menu Actions
 
+- **Show Generations with Images** - Display your generations with images visible directly in cells (recommended)
 - **Refresh Data** - Quick refresh of your user profile and authentication status
 
 ## Setup
@@ -70,27 +71,43 @@ A Google Apps Script add-on that brings Dheyo AI's powerful image generation cap
 
 ## Usage
 
-### GET_MY_GENERATIONS()
+### Show Generations with Images (Menu Action) - **Recommended**
 
-Displays your recent AI generations with images visible directly in the sheet.
+The best way to view your generations with images is through the menu action.
+
+**Usage:**
+1. Click **Dwarpaal** menu → **Show Generations with Images**
+2. Confirm the prompt
+3. Images will appear directly in your sheet!
+
+**Features:**
+- Images displayed using `=IMAGE()` formulas (actually visible!)
+- Automatic column sizing and row heights
+- Clean formatting with bold headers
+- Clears the active sheet and inserts fresh data
+
+**Result:**
+Your sheet will show a beautiful table with images directly visible in the Gen URL and Uploads columns.
+
+---
+
+### getem() - Custom Function
+
+Returns generation data as URLs (images are NOT displayed directly due to Google Sheets limitations).
 
 **Usage:**
 ```
-=GET_MY_GENERATIONS()
+=getem()
 ```
 
 **Returns:**
 | ID | Type | Generation Method | Prompt | Status | Gen URL | Uploads |
 |---|---|---|---|---|---|---|
-| 69e508a6... | image | text-to-image | A hyperrealistic... | completed | [Image] | |
-| | | | | | [Image] | |
-| | | | | | [Image] | |
+| 69e508a6... | image | text-to-image | A hyperrealistic... | completed | https://... | https://... |
 
-**Features:**
-- Images are displayed using `=IMAGE()` formulas
-- Multiple images from the same generation appear on separate rows
-- Fetches the 10 most recent generations
-- Shows: ID, type, generation method, prompt, status, generation URLs, and upload URLs
+**Note:** Custom functions can only return values (strings, numbers), not executable formulas. To see images, use the menu action above or manually wrap URLs with `=IMAGE(F2)`.
+
+---
 
 ### GET_USER_USAGE(userId)
 

@@ -84,11 +84,12 @@ var GasEntry = (function (exports) {
         }
     }
     /**
-     * Fetches the user's recent generations with images displayed directly in cells.
+     * Fetches the user's recent generations with image URLs.
+     * Note: Returns URLs only. Use the menu "Dwarpaal > Show Generations with Images" to display actual images.
      * @return {string[][]} A table of generations (ID, Type, Generation Method, Prompt, Status, Gen URL, Uploads).
      * @customfunction
      */
-    function GET_MY_GENERATIONS() {
+    function getem() {
         try {
             // Configure API
             configureApi({
@@ -114,8 +115,8 @@ var GasEntry = (function (exports) {
                             i === 0 ? (g.generation_method || '') : '',
                             i === 0 ? (g.prompt || '') : '',
                             i === 0 ? g.status : '',
-                            genUrl ? `=IMAGE("${genUrl}")` : '',
-                            uploadUrl ? `=IMAGE("${uploadUrl}")` : ''
+                            genUrl || '', // Just the URL
+                            uploadUrl || '' // Just the URL
                         ]);
                     }
                 });
@@ -127,10 +128,78 @@ var GasEntry = (function (exports) {
             return [["Error", err.message, "", "", "", "", ""]];
         }
     }
+    /**
+     * Fetches generations and displays them with images in the active sheet.
+     * This is a menu action that writes data directly to cells with IMAGE formulas.
+     */
+    function showGenerationsWithImages() {
+        try {
+            const sheet = SpreadsheetApp.getActiveSheet();
+            const ui = SpreadsheetApp.getUi();
+            // Ask user where to place the data
+            const response = ui.alert('Show Generations with Images', 'This will insert your recent generations starting at cell A1. Continue?', ui.ButtonSet.YES_NO);
+            if (response !== ui.Button.YES) {
+                return;
+            }
+            // Configure API
+            configureApi({
+                baseURL: 'https://api.dheyo.ai',
+                getToken: () => PropertiesService.getScriptProperties().getProperty('API_TOKEN')
+            });
+            const result = api.generations.list({ limit: 10 });
+            if (!result || !result.generations) {
+                ui.alert('No generations found');
+                return;
+            }
+            // Clear existing content
+            sheet.clear();
+            // Write headers
+            const headers = ["ID", "Type", "Generation Method", "Prompt", "Status", "Gen URL", "Uploads"];
+            sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+            sheet.getRange(1, 1, 1, headers.length).setFontWeight('bold');
+            let currentRow = 2;
+            result.generations.forEach((g) => {
+                var _a, _b;
+                const generationUrls = ((_a = g.urls) === null || _a === void 0 ? void 0 : _a.generations_url) || [];
+                const uploads = ((_b = g.urls) === null || _b === void 0 ? void 0 : _b.uploads) || [];
+                const maxLength = Math.max(generationUrls.length, uploads.length, 1);
+                for (let i = 0; i < maxLength; i++) {
+                    const genUrl = generationUrls[i];
+                    const uploadUrl = uploads[i];
+                    // Write text values for first 5 columns
+                    sheet.getRange(currentRow, 1).setValue(i === 0 ? g.id : '');
+                    sheet.getRange(currentRow, 2).setValue(i === 0 ? (g.type_ || g.generation_type || "unknown") : '');
+                    sheet.getRange(currentRow, 3).setValue(i === 0 ? (g.generation_method || '') : '');
+                    sheet.getRange(currentRow, 4).setValue(i === 0 ? (g.prompt || '') : '');
+                    sheet.getRange(currentRow, 5).setValue(i === 0 ? g.status : '');
+                    // Write IMAGE formulas for URLs (columns 6 and 7)
+                    if (genUrl) {
+                        sheet.getRange(currentRow, 6).setFormula(`=IMAGE("${genUrl}")`);
+                    }
+                    if (uploadUrl) {
+                        sheet.getRange(currentRow, 7).setFormula(`=IMAGE("${uploadUrl}")`);
+                    }
+                    currentRow++;
+                }
+            });
+            // Auto-resize columns
+            sheet.autoResizeColumns(1, 5);
+            // Set image columns to a reasonable width
+            sheet.setColumnWidth(6, 200);
+            sheet.setColumnWidth(7, 200);
+            // Set row heights for better image display
+            sheet.setRowHeights(2, currentRow - 2, 150);
+            ui.alert('Success!', `Loaded ${result.generations.length} generations with images.`, ui.ButtonSet.OK);
+        }
+        catch (err) {
+            SpreadsheetApp.getUi().alert('Error: ' + err.message);
+        }
+    }
     // --- FEATURE 2: Menu Action (CAN BE ASYNC) ---
     function onOpen() {
         SpreadsheetApp.getUi()
             .createMenu('Dwarpaal')
+            .addItem('Show Generations with Images', 'showGenerationsWithImages')
             .addItem('Refresh Data', 'refreshData')
             .addToUi();
     }
@@ -158,10 +227,11 @@ var GasEntry = (function (exports) {
         }
     }
 
-    exports.GET_MY_GENERATIONS = GET_MY_GENERATIONS;
     exports.GET_USER_USAGE = GET_USER_USAGE;
+    exports.getem = getem;
     exports.onOpen = onOpen;
     exports.refreshData = refreshData;
+    exports.showGenerationsWithImages = showGenerationsWithImages;
 
     return exports;
 
@@ -169,6 +239,7 @@ var GasEntry = (function (exports) {
 
 function onOpen() { return GasEntry.onOpen.apply(this, arguments); }
 function refreshData() { return GasEntry.refreshData.apply(this, arguments); }
+function showGenerationsWithImages() { return GasEntry.showGenerationsWithImages.apply(this, arguments); }
 function GET_USER_USAGE() { return GasEntry.GET_USER_USAGE.apply(this, arguments); }
-function GET_MY_GENERATIONS() { return GasEntry.GET_MY_GENERATIONS.apply(this, arguments); }
+function getem() { return GasEntry.getem.apply(this, arguments); }
         
