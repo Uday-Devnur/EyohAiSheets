@@ -151,13 +151,25 @@ var GasEntry = (function (exports) {
                 ui.alert('No generations found');
                 return;
             }
-            // Clear existing content
+            // Clear existing content and formatting
             sheet.clear();
+            sheet.clearFormats();
             // Write headers
             const headers = ["ID", "Type", "Generation Method", "Prompt", "Status", "Gen URL", "Uploads"];
-            sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
-            sheet.getRange(1, 1, 1, headers.length).setFontWeight('bold');
+            const headerRange = sheet.getRange(1, 1, 1, headers.length);
+            headerRange.setValues([headers]);
+            // Style header row with beautiful colors
+            headerRange
+                .setBackground('#667eea') // Purple-blue gradient
+                .setFontColor('#ffffff')
+                .setFontWeight('bold')
+                .setFontSize(11)
+                .setHorizontalAlignment('center')
+                .setVerticalAlignment('middle');
+            // Add border to header
+            headerRange.setBorder(true, true, true, true, true, true, '#4c51bf', SpreadsheetApp.BorderStyle.SOLID_MEDIUM);
             let currentRow = 2;
+            const startRow = currentRow;
             result.generations.forEach((g) => {
                 var _a, _b;
                 const generationUrls = ((_a = g.urls) === null || _a === void 0 ? void 0 : _a.generations_url) || [];
@@ -182,14 +194,79 @@ var GasEntry = (function (exports) {
                     currentRow++;
                 }
             });
-            // Auto-resize columns
-            sheet.autoResizeColumns(1, 5);
-            // Set image columns to a reasonable width
-            sheet.setColumnWidth(6, 200);
-            sheet.setColumnWidth(7, 200);
+            const totalRows = currentRow - startRow;
+            // Apply styling to all data rows
+            if (totalRows > 0) {
+                const dataRange = sheet.getRange(startRow, 1, totalRows, headers.length);
+                // Add borders to all cells
+                dataRange.setBorder(true, true, true, true, true, true, '#e2e8f0', SpreadsheetApp.BorderStyle.SOLID);
+                // Style text columns (1-5)
+                const textRange = sheet.getRange(startRow, 1, totalRows, 5);
+                textRange
+                    .setVerticalAlignment('middle')
+                    .setFontSize(10);
+                // Center align for columns: Type, Generation Method, Status
+                sheet.getRange(startRow, 2, totalRows, 1).setHorizontalAlignment('center');
+                sheet.getRange(startRow, 3, totalRows, 1).setHorizontalAlignment('center');
+                sheet.getRange(startRow, 5, totalRows, 1).setHorizontalAlignment('center');
+                // Left align for ID and Prompt
+                sheet.getRange(startRow, 1, totalRows, 1).setHorizontalAlignment('left');
+                sheet.getRange(startRow, 4, totalRows, 1).setHorizontalAlignment('left');
+                // Enable text wrapping for Prompt column
+                sheet.getRange(startRow, 4, totalRows, 1).setWrap(true);
+                // Center align image columns
+                sheet.getRange(startRow, 6, totalRows, 2)
+                    .setHorizontalAlignment('center')
+                    .setVerticalAlignment('middle');
+                // Apply alternating row colors
+                for (let row = startRow; row < currentRow; row++) {
+                    const rowRange = sheet.getRange(row, 1, 1, headers.length);
+                    if ((row - startRow) % 2 === 0) {
+                        rowRange.setBackground('#f7fafc'); // Light gray
+                    }
+                    else {
+                        rowRange.setBackground('#ffffff'); // White
+                    }
+                }
+                // Add status color coding
+                for (let row = startRow; row < currentRow; row++) {
+                    const statusCell = sheet.getRange(row, 5);
+                    const status = statusCell.getValue();
+                    if (status === 'completed') {
+                        statusCell
+                            .setBackground('#d4edda')
+                            .setFontColor('#155724')
+                            .setFontWeight('bold');
+                    }
+                    else if (status === 'failed') {
+                        statusCell
+                            .setBackground('#f8d7da')
+                            .setFontColor('#721c24')
+                            .setFontWeight('bold');
+                    }
+                    else if (status === 'pending' || status === 'processing') {
+                        statusCell
+                            .setBackground('#fff3cd')
+                            .setFontColor('#856404')
+                            .setFontWeight('bold');
+                    }
+                }
+            }
+            // Auto-resize columns for better fit
+            sheet.autoResizeColumns(1, 3); // ID, Type, Generation Method
+            sheet.setColumnWidth(4, 400); // Prompt - wider for readability
+            sheet.autoResizeColumn(5); // Status
+            // Set image columns to a good width
+            sheet.setColumnWidth(6, 220);
+            sheet.setColumnWidth(7, 220);
             // Set row heights for better image display
-            sheet.setRowHeights(2, currentRow - 2, 150);
-            ui.alert('Success!', `Loaded ${result.generations.length} generations with images.`, ui.ButtonSet.OK);
+            sheet.setRowHeight(1, 40); // Header row
+            if (totalRows > 0) {
+                sheet.setRowHeights(startRow, totalRows, 160);
+            }
+            // Freeze header row
+            sheet.setFrozenRows(1);
+            ui.alert('Success!', `✨ Loaded ${result.generations.length} generations with beautiful formatting!`, ui.ButtonSet.OK);
         }
         catch (err) {
             SpreadsheetApp.getUi().alert('Error: ' + err.message);
