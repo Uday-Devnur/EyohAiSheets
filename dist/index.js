@@ -285,7 +285,187 @@ var GasEntry = (function (exports) {
         },
     };
 
-    // --- FEATURE 1: Custom Formula (MUST BE SYNC) ---
+    // Model configuration for Dheyo AI generations
+    // Adapted for Google Sheets environment
+    const DEFAULT_VIDEO_FIELDS = {
+        fps: 'integer',
+        height: 'integer',
+        negative_prompt: 'string',
+        num_frames: 'integer',
+        prompt: 'string',
+        width: 'integer'
+    };
+    const DEFAULT_IMAGE_FIELDS = {
+        height: 'integer',
+        prompt: 'string',
+        negative_prompt: 'string',
+        width: 'integer'
+    };
+    const MODEL_CONFIGS = [
+        {
+            id: 'uuid-wan-t2v-turbo',
+            name: 'fal-ai/wan/v2.2-a14b/text-to-video/turbo',
+            display_name: 'Wan 2.2 T2V Turbo',
+            provider: 'fal-ai',
+            output_type: 'video',
+            model_type: [{ type: 'text-to-video', is_active: true }],
+            description: 'Text to Video Generation Model',
+            supported_fields: { ...DEFAULT_VIDEO_FIELDS },
+            metadata: {},
+            queue_name: 'generation_queue_fal',
+            max_concurrent: 1,
+            is_active: true,
+            supported_resolutions: ['480p', '720p'],
+            advanced_options: ['negative_prompt', 'guidance_scale', 'steps']
+        },
+        {
+            id: 'uuid-wan-i2v-turbo',
+            name: 'fal-ai/wan/v2.2-a14b/image-to-video/turbo',
+            display_name: 'Wan 2.2 I2V Turbo',
+            provider: 'fal-ai',
+            output_type: 'video',
+            model_type: [{ type: 'image-to-video', is_active: true }],
+            description: 'Image to Video Generation Model',
+            supported_fields: { ...DEFAULT_VIDEO_FIELDS },
+            metadata: {},
+            queue_name: 'generation_queue_fal',
+            max_concurrent: 1,
+            is_active: true,
+            supported_resolutions: ['480p', '720p'],
+            advanced_options: ['negative_prompt', 'guidance_scale', 'steps'],
+            media: {
+                video: {
+                    acceptsMixedMedia: false,
+                    images: 1,
+                    videos: 0
+                }
+            }
+        },
+        {
+            id: 'uuid-veo-3.0-fast-preview',
+            name: 'veo-3.0-fast-generate-preview',
+            display_name: 'Veo 3.0 Fast Preview',
+            provider: 'veo',
+            output_type: 'video',
+            model_type: [
+                { type: 'text-to-video', is_active: true },
+                { type: 'image-to-video', is_active: true }
+            ],
+            description: 'Supports both Text-to-Video and Image-to-Video Generation',
+            supported_fields: { ...DEFAULT_VIDEO_FIELDS },
+            metadata: {},
+            queue_name: 'generation_queue_veo',
+            max_concurrent: 1,
+            is_active: true,
+            supported_resolutions: ['480p', '720p'],
+            advanced_options: ['negative_prompt'],
+            media: {
+                video: {
+                    acceptsMixedMedia: false,
+                    images: 1,
+                    videos: 0
+                }
+            }
+        },
+        {
+            id: '8ca1099b-7839-4998-a54f-cb815dc0e323',
+            name: 'gemini-2.5-flash-image-preview',
+            display_name: 'Gemini 2.5 Flash Image Preview',
+            provider: 'Google',
+            output_type: 'image',
+            model_type: [
+                { type: 'text-to-image', is_active: true },
+                { type: 'image-to-image', is_active: true }
+            ],
+            description: 'Google Gemini Nano Banana image generation model',
+            supported_fields: { ...DEFAULT_IMAGE_FIELDS },
+            metadata: {},
+            queue_name: 'generation_queue_gemini',
+            max_concurrent: 1,
+            is_active: true,
+            supported_resolutions: ['480p', '720p'],
+            advanced_options: ['negative_prompt'],
+            media: {
+                image: {
+                    acceptsMixedMedia: true,
+                    images: 1,
+                    videos: 0
+                }
+            }
+        },
+        {
+            id: 'gemini-3-pro-image-preview',
+            name: 'gemini-3-pro-image-preview',
+            display_name: 'Nano Banana Pro (Gemini 3 Pro)',
+            provider: 'Google',
+            output_type: 'image',
+            model_type: [
+                { type: 'text-to-image', is_active: true },
+                { type: 'image-to-image', is_active: true }
+            ],
+            description: 'Google Gemini 3 Pro Image generation model with advanced capabilities',
+            supported_fields: { ...DEFAULT_IMAGE_FIELDS },
+            metadata: {},
+            queue_name: 'generation_queue_gemini',
+            max_concurrent: 1,
+            is_active: true,
+            supported_resolutions: ['480p', '720p', '1080p', '4k'],
+            advanced_options: ['negative_prompt'],
+            media: {
+                image: {
+                    acceptsMixedMedia: true,
+                    images: 14,
+                    videos: 0
+                }
+            }
+        },
+        // Add more models as needed...
+    ];
+    // Helper functions
+    const getEnabledModels = () => {
+        return MODEL_CONFIGS.filter(model => model.is_active && !model.is_disabled);
+    };
+    const getDefaultModel = () => {
+        return getEnabledModels()[0] || MODEL_CONFIGS[0];
+    };
+    const getModelsByType = (type) => {
+        return getEnabledModels().filter(model => model.output_type === type);
+    };
+    const getDefaultModelByType = (type) => {
+        const typeModels = getModelsByType(type);
+        const preferredName = type === 'video'
+            ? 'veo-3.0-fast-generate-preview'
+            : 'gemini-2.5-flash-image-preview';
+        return typeModels.find(model => model.name === preferredName) || typeModels[0] || getDefaultModel();
+    };
+    const buildGenerationRequest = (model, prompt, options = {}) => {
+        const request = {
+            model_name: model.name,
+            prompt,
+            ...options
+        };
+        // Set defaults based on output type
+        if (model.output_type === 'video') {
+            request.width = request.width || 1280;
+            request.height = request.height || 720;
+            request.num_frames = request.num_frames || 81;
+            request.fps = request.fps || 24;
+        }
+        else {
+            request.width = request.width || 1024;
+            request.height = request.height || 1024;
+        }
+        return request;
+    };
+
+    // --- CONFIGURATION ---
+    function initApi() {
+        configureApi({
+            baseURL: 'https://api.dheyo.ai',
+            getToken: () => PropertiesService.getScriptProperties().getProperty('API_TOKEN')
+        });
+    }
+    // --- CUSTOM FUNCTIONS ---
     /**
      * Fetches user usage data directly in a cell.
      * @param {string} userId The user ID to lookup.
@@ -296,11 +476,7 @@ var GasEntry = (function (exports) {
         if (!userId)
             return "Please provide a user ID";
         try {
-            // Configure API
-            configureApi({
-                baseURL: 'https://api.dheyo.ai',
-                getToken: () => PropertiesService.getScriptProperties().getProperty('API_TOKEN')
-            });
+            initApi();
             const result = api.users.getUsage(userId);
             if (result && result.plan_usage && result.plan_usage.image_generations) {
                 return `Used: ${result.plan_usage.image_generations.count}`;
@@ -312,200 +488,133 @@ var GasEntry = (function (exports) {
         }
     }
     /**
-     * Fetches the user's recent generations with image URLs.
-     * Note: Returns URLs only. Use the menu "Dwarpaal > Show Generations with Images" to display actual images.
-     * @return {string[][]} A table of generations (ID, Type, Generation Method, Prompt, Status, Gen URL, Uploads).
+     * Fetches the user's recent generations.
+     * @return {string[][]} A table of generations (ID, Prompt, Status, Type).
      * @customfunction
      */
-    function getem() {
+    function GET_MY_GENERATIONS() {
         try {
-            // Configure API
-            configureApi({
-                baseURL: 'https://api.dheyo.ai',
-                getToken: () => PropertiesService.getScriptProperties().getProperty('API_TOKEN')
-            });
+            initApi();
             const result = api.generations.list({ limit: 10 });
             if (result && result.generations) {
-                const headers = ["ID", "Type", "Generation Method", "Prompt", "Status", "Gen URL", "Uploads"];
+                const headers = ["ID", "Type", "Generation Method", "Prompt", "Status", "Generations", "Uploads"];
                 const rows = [];
                 result.generations.forEach((g) => {
-                    var _a, _b;
-                    const generationUrls = ((_a = g.urls) === null || _a === void 0 ? void 0 : _a.generations_url) || [];
-                    const uploads = ((_b = g.urls) === null || _b === void 0 ? void 0 : _b.uploads) || [];
-                    // If there are generation URLs or uploads, create a row for each
-                    const maxLength = Math.max(generationUrls.length, uploads.length, 1);
-                    for (let i = 0; i < maxLength; i++) {
-                        const genUrl = generationUrls[i];
-                        const uploadUrl = uploads[i];
-                        rows.push([
-                            i === 0 ? g.id : '', // Show ID only on first row
-                            i === 0 ? (g.type_ || g.generation_type || "unknown") : '',
-                            i === 0 ? (g.generation_method || '') : '',
-                            i === 0 ? (g.prompt || '') : '',
-                            i === 0 ? g.status : '',
-                            genUrl || '', // Just the URL
-                            uploadUrl || '' // Just the URL
-                        ]);
-                    }
+                    var _a, _b, _c, _d;
+                    const genUrls = ((_b = (_a = g.urls) === null || _a === void 0 ? void 0 : _a.generations_url) === null || _b === void 0 ? void 0 : _b.join('\n')) || g.public_url || '';
+                    const uploads = ((_d = (_c = g.urls) === null || _c === void 0 ? void 0 : _c.uploads) === null || _d === void 0 ? void 0 : _d.join('\n')) || '';
+                    rows.push([
+                        g.id || '',
+                        g.output_type || '',
+                        g.generation_method || '',
+                        g.prompt || '',
+                        g.status || '',
+                        genUrls,
+                        uploads
+                    ]);
                 });
                 return [headers, ...rows];
             }
-            return [["Error", "No generations found", "", "", "", "", ""]];
+            return [["Error", "No generations found"]];
         }
         catch (err) {
-            return [["Error", err.message, "", "", "", "", ""]];
+            return [["Error", err.message]];
         }
     }
     /**
-     * Fetches generations and displays them with images in the active sheet.
-     * This is a menu action that writes data directly to cells with IMAGE formulas.
+     * Create a text-to-image generation
+     * @param {string} prompt The text prompt
+     * @return {string} Generation ID or error message
+     * @customfunction
      */
-    function showGenerationsWithImages() {
+    function CREATE_IMAGE(prompt) {
+        if (!prompt)
+            return "Please provide a prompt";
         try {
-            const sheet = SpreadsheetApp.getActiveSheet();
-            const ui = SpreadsheetApp.getUi();
-            // Ask user where to place the data
-            const response = ui.alert('Show Generations with Images', 'This will insert your recent generations starting at cell A1. Continue?', ui.ButtonSet.YES_NO);
-            if (response !== ui.Button.YES) {
-                return;
-            }
-            // Configure API
-            configureApi({
-                baseURL: 'https://api.dheyo.ai',
-                getToken: () => PropertiesService.getScriptProperties().getProperty('API_TOKEN')
+            initApi();
+            // Get default image model
+            const model = getDefaultModelByType('image');
+            // Build generation request
+            const request = buildGenerationRequest(model, prompt, {
+                width: 1024,
+                height: 1024
             });
-            const result = api.generations.list({ limit: 10 });
-            if (!result || !result.generations) {
-                ui.alert('No generations found');
-                return;
+            // Create generation
+            const result = api.generations.create(request);
+            if (result && result.id) {
+                return `Created: ${result.id}`;
             }
-            // Clear existing content and formatting
-            sheet.clear();
-            sheet.clearFormats();
-            // Write headers
-            const headers = ["ID", "Type", "Generation Method", "Prompt", "Status", "Gen URL", "Uploads"];
-            const headerRange = sheet.getRange(1, 1, 1, headers.length);
-            headerRange.setValues([headers]);
-            // Style header row with beautiful colors
-            headerRange
-                .setBackground('#667eea') // Purple-blue gradient
-                .setFontColor('#ffffff')
-                .setFontWeight('bold')
-                .setFontSize(11)
-                .setHorizontalAlignment('center')
-                .setVerticalAlignment('middle');
-            // Add border to header
-            headerRange.setBorder(true, true, true, true, true, true, '#4c51bf', SpreadsheetApp.BorderStyle.SOLID_MEDIUM);
-            let currentRow = 2;
-            const startRow = currentRow;
-            result.generations.forEach((g) => {
-                var _a, _b;
-                const generationUrls = ((_a = g.urls) === null || _a === void 0 ? void 0 : _a.generations_url) || [];
-                const uploads = ((_b = g.urls) === null || _b === void 0 ? void 0 : _b.uploads) || [];
-                const maxLength = Math.max(generationUrls.length, uploads.length, 1);
-                for (let i = 0; i < maxLength; i++) {
-                    const genUrl = generationUrls[i];
-                    const uploadUrl = uploads[i];
-                    // Write text values for first 5 columns
-                    sheet.getRange(currentRow, 1).setValue(i === 0 ? g.id : '');
-                    sheet.getRange(currentRow, 2).setValue(i === 0 ? (g.type_ || g.generation_type || "unknown") : '');
-                    sheet.getRange(currentRow, 3).setValue(i === 0 ? (g.generation_method || '') : '');
-                    sheet.getRange(currentRow, 4).setValue(i === 0 ? (g.prompt || '') : '');
-                    sheet.getRange(currentRow, 5).setValue(i === 0 ? g.status : '');
-                    // Write IMAGE formulas for URLs (columns 6 and 7)
-                    if (genUrl) {
-                        sheet.getRange(currentRow, 6).setFormula(`=IMAGE("${genUrl}")`);
-                    }
-                    if (uploadUrl) {
-                        sheet.getRange(currentRow, 7).setFormula(`=IMAGE("${uploadUrl}")`);
-                    }
-                    currentRow++;
-                }
-            });
-            const totalRows = currentRow - startRow;
-            // Apply styling to all data rows
-            if (totalRows > 0) {
-                const dataRange = sheet.getRange(startRow, 1, totalRows, headers.length);
-                // Add borders to all cells
-                dataRange.setBorder(true, true, true, true, true, true, '#e2e8f0', SpreadsheetApp.BorderStyle.SOLID);
-                // Style text columns (1-5)
-                const textRange = sheet.getRange(startRow, 1, totalRows, 5);
-                textRange
-                    .setVerticalAlignment('middle')
-                    .setFontSize(10);
-                // Center align for columns: Type, Generation Method, Status
-                sheet.getRange(startRow, 2, totalRows, 1).setHorizontalAlignment('center');
-                sheet.getRange(startRow, 3, totalRows, 1).setHorizontalAlignment('center');
-                sheet.getRange(startRow, 5, totalRows, 1).setHorizontalAlignment('center');
-                // Left align for ID and Prompt
-                sheet.getRange(startRow, 1, totalRows, 1).setHorizontalAlignment('left');
-                sheet.getRange(startRow, 4, totalRows, 1).setHorizontalAlignment('left');
-                // Enable text wrapping for Prompt column
-                sheet.getRange(startRow, 4, totalRows, 1).setWrap(true);
-                // Center align image columns
-                sheet.getRange(startRow, 6, totalRows, 2)
-                    .setHorizontalAlignment('center')
-                    .setVerticalAlignment('middle');
-                // Apply alternating row colors
-                for (let row = startRow; row < currentRow; row++) {
-                    const rowRange = sheet.getRange(row, 1, 1, headers.length);
-                    if ((row - startRow) % 2 === 0) {
-                        rowRange.setBackground('#f7fafc'); // Light gray
-                    }
-                    else {
-                        rowRange.setBackground('#ffffff'); // White
-                    }
-                }
-                // Add status color coding
-                for (let row = startRow; row < currentRow; row++) {
-                    const statusCell = sheet.getRange(row, 5);
-                    const status = statusCell.getValue();
-                    if (status === 'completed') {
-                        statusCell
-                            .setBackground('#d4edda')
-                            .setFontColor('#155724')
-                            .setFontWeight('bold');
-                    }
-                    else if (status === 'failed') {
-                        statusCell
-                            .setBackground('#f8d7da')
-                            .setFontColor('#721c24')
-                            .setFontWeight('bold');
-                    }
-                    else if (status === 'pending' || status === 'processing') {
-                        statusCell
-                            .setBackground('#fff3cd')
-                            .setFontColor('#856404')
-                            .setFontWeight('bold');
-                    }
-                }
-            }
-            // Auto-resize columns for better fit
-            sheet.autoResizeColumns(1, 3); // ID, Type, Generation Method
-            sheet.setColumnWidth(4, 400); // Prompt - wider for readability
-            sheet.autoResizeColumn(5); // Status
-            // Set image columns to a good width
-            sheet.setColumnWidth(6, 220);
-            sheet.setColumnWidth(7, 220);
-            // Set row heights for better image display
-            sheet.setRowHeight(1, 40); // Header row
-            if (totalRows > 0) {
-                sheet.setRowHeights(startRow, totalRows, 160);
-            }
-            // Freeze header row
-            sheet.setFrozenRows(1);
-            ui.alert('Success!', `✨ Loaded ${result.generations.length} generations with beautiful formatting!`, ui.ButtonSet.OK);
+            return "Generation created but no ID returned";
         }
         catch (err) {
-            SpreadsheetApp.getUi().alert('Error: ' + err.message);
+            return "Error: " + err.message;
         }
     }
-    // --- FEATURE 2: Menu Action (CAN BE ASYNC) ---
+    /**
+     * Create a text-to-video generation
+     * @param {string} prompt The text prompt
+     * @return {string} Generation ID or error message
+     * @customfunction
+     */
+    function CREATE_VIDEO(prompt) {
+        if (!prompt)
+            return "Please provide a prompt";
+        try {
+            initApi();
+            // Get default video model (Veo 3.0 Fast Preview)
+            const model = getDefaultModelByType('video');
+            // Build generation request
+            const request = buildGenerationRequest(model, prompt, {
+                width: 1280,
+                height: 720,
+                num_frames: 81,
+                fps: 24
+            });
+            // Create generation
+            const result = api.generations.create(request);
+            if (result && result.id) {
+                return `Created: ${result.id}`;
+            }
+            return "Generation created but no ID returned";
+        }
+        catch (err) {
+            return "Error: " + err.message;
+        }
+    }
+    /**
+     * Get list of available models
+     * @return {string[][]} Table of models
+     * @customfunction
+     */
+    function GET_MODELS() {
+        try {
+            initApi();
+            const result = api.models.list({ is_active: true });
+            if (result && result.models) {
+                const headers = ["Name", "Provider", "Type", "Description"];
+                const rows = result.models.map((m) => {
+                    var _a;
+                    return [
+                        m.display_name || m.name,
+                        m.provider || '',
+                        ((_a = m.model_type) === null || _a === void 0 ? void 0 : _a.map((t) => t.type).join(', ')) || '',
+                        m.description || ''
+                    ];
+                });
+                return [headers, ...rows];
+            }
+            return [["Error", "No models found"]];
+        }
+        catch (err) {
+            return [["Error", err.message]];
+        }
+    }
+    // --- MENU ACTIONS ---
     function onOpen() {
         SpreadsheetApp.getUi()
             .createMenu('Dwarpaal')
-            .addItem('Show Generations with Images', 'showGenerationsWithImages')
             .addItem('Refresh Data', 'refreshData')
+            .addItem('Show Generations', 'showGenerations')
             .addToUi();
     }
     function refreshData() {
@@ -514,11 +623,7 @@ var GasEntry = (function (exports) {
     async function refreshDataAsync() {
         const ui = SpreadsheetApp.getUi();
         try {
-            // Configure API
-            configureApi({
-                baseURL: 'https://api.dheyo.ai',
-                getToken: () => PropertiesService.getScriptProperties().getProperty('API_TOKEN')
-            });
+            initApi();
             const me = api.auth.me();
             if (me && me.name) {
                 ui.alert(`Hello, ${me.name}!`);
@@ -531,12 +636,80 @@ var GasEntry = (function (exports) {
             ui.alert('Error: ' + e.message);
         }
     }
+    function showGenerations() {
+        showGenerationsAsync().catch(err => console.error(err));
+    }
+    async function showGenerationsAsync() {
+        try {
+            initApi();
+            const sheet = SpreadsheetApp.getActiveSheet();
+            const ui = SpreadsheetApp.getUi();
+            const result = ui.alert('Show Generations', 'This will refresh the generations data. Continue?', ui.ButtonSet.YES_NO);
+            if (result !== ui.Button.YES) {
+                return;
+            }
+            const generations = api.generations.list({ limit: 20 });
+            if (!generations || !generations.generations) {
+                ui.alert('No generations found');
+                return;
+            }
+            // Clear only data (preserve headers and formatting)
+            const lastRow = sheet.getLastRow();
+            if (lastRow > 1) {
+                sheet.getRange(2, 1, lastRow - 1, sheet.getLastColumn()).clearContent();
+            }
+            // Process each generation
+            let currentRow = 2;
+            generations.generations.forEach((g) => {
+                var _a, _b;
+                // Filter out text generations
+                if (g.type_ === 'text' || g.generation_type === 'text') {
+                    return;
+                }
+                // Get URLs
+                const genUrls = ((_a = g.urls) === null || _a === void 0 ? void 0 : _a.generations_url) || [];
+                const uploadUrls = ((_b = g.urls) === null || _b === void 0 ? void 0 : _b.uploads) || [];
+                const genUrl = genUrls[0] || g.public_url || '';
+                const uploadUrl = uploadUrls[0] || '';
+                // Write basic data (columns 1-5)
+                sheet.getRange(currentRow, 1).setValue(g.id || '');
+                sheet.getRange(currentRow, 2).setValue(g.type_ || '');
+                sheet.getRange(currentRow, 3).setValue(g.generation_method || '');
+                sheet.getRange(currentRow, 4).setValue(g.prompt || '');
+                sheet.getRange(currentRow, 5).setValue(g.status || '');
+                // Insert IMAGE formulas for generated image (column 6)
+                if (genUrl) {
+                    sheet.getRange(currentRow, 6).setFormula(`=IMAGE("${genUrl}")`);
+                }
+                else {
+                    sheet.getRange(currentRow, 6).setValue('No image');
+                }
+                // Insert IMAGE formulas for upload image (column 7)
+                if (uploadUrl) {
+                    sheet.getRange(currentRow, 7).setFormula(`=IMAGE("${uploadUrl}")`);
+                }
+                else {
+                    sheet.getRange(currentRow, 7).setValue('No upload');
+                }
+                // Set row height for images to be visible (optional - can be removed if user wants full control)
+                // sheet.setRowHeight(currentRow, 150); 
+                currentRow++;
+            });
+            ui.alert(`Refreshed ${currentRow - 2} generations!`);
+        }
+        catch (e) {
+            SpreadsheetApp.getUi().alert('Error: ' + e.message);
+        }
+    }
 
+    exports.CREATE_IMAGE = CREATE_IMAGE;
+    exports.CREATE_VIDEO = CREATE_VIDEO;
+    exports.GET_MODELS = GET_MODELS;
+    exports.GET_MY_GENERATIONS = GET_MY_GENERATIONS;
     exports.GET_USER_USAGE = GET_USER_USAGE;
-    exports.getem = getem;
     exports.onOpen = onOpen;
     exports.refreshData = refreshData;
-    exports.showGenerationsWithImages = showGenerationsWithImages;
+    exports.showGenerations = showGenerations;
 
     return exports;
 
@@ -544,7 +717,10 @@ var GasEntry = (function (exports) {
 
 function onOpen() { return GasEntry.onOpen.apply(this, arguments); }
 function refreshData() { return GasEntry.refreshData.apply(this, arguments); }
-function showGenerationsWithImages() { return GasEntry.showGenerationsWithImages.apply(this, arguments); }
+function showGenerations() { return GasEntry.showGenerations.apply(this, arguments); }
 function GET_USER_USAGE() { return GasEntry.GET_USER_USAGE.apply(this, arguments); }
-function getem() { return GasEntry.getem.apply(this, arguments); }
+function GET_MY_GENERATIONS() { return GasEntry.GET_MY_GENERATIONS.apply(this, arguments); }
+function CREATE_IMAGE() { return GasEntry.CREATE_IMAGE.apply(this, arguments); }
+function CREATE_VIDEO() { return GasEntry.CREATE_VIDEO.apply(this, arguments); }
+function GET_MODELS() { return GasEntry.GET_MODELS.apply(this, arguments); }
         
