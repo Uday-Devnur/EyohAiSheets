@@ -438,22 +438,47 @@ var GasEntry = (function (exports) {
             : 'gemini-2.5-flash-image-preview';
         return typeModels.find(model => model.name === preferredName) || typeModels[0] || getDefaultModel();
     };
+    const getOperationType = (model, hasImages = false) => {
+        const operationTypes = model.model_type.filter(t => t.is_active).map(t => t.type);
+        if (operationTypes.length === 1) {
+            return operationTypes[0];
+        }
+        // Determine based on input
+        if (model.output_type === 'video') {
+            return hasImages ? 'image-to-video' : 'text-to-video';
+        }
+        else {
+            return hasImages ? 'image-to-image' : 'text-to-image';
+        }
+    };
     const buildGenerationRequest = (model, prompt, options = {}) => {
+        // Determine generation type
+        const hasImages = options.upload_ids && options.upload_ids.length > 0;
+        const generationType = getOperationType(model, hasImages);
         const request = {
-            model_name: model.name,
+            model: model.name,
+            generation_type: generationType,
             prompt,
+            title: prompt.substring(0, 100),
+            n: 1,
+            upload_ids: [],
+            keep_aspect_ratio: true,
             ...options
         };
         // Set defaults based on output type
         if (model.output_type === 'video') {
             request.width = request.width || 1280;
             request.height = request.height || 720;
+            request.resolution = request.resolution || 720;
+            request.aspect_ratio = request.aspect_ratio || '16:9';
             request.num_frames = request.num_frames || 81;
             request.fps = request.fps || 24;
         }
         else {
-            request.width = request.width || 1024;
-            request.height = request.height || 1024;
+            request.width = request.width || 1280;
+            request.height = request.height || 720;
+            request.resolution = request.resolution || 720;
+            request.aspect_ratio = request.aspect_ratio || '16:9';
         }
         return request;
     };
@@ -527,6 +552,58 @@ var GasEntry = (function (exports) {
      * @return {string} Generation ID or error message
      * @customfunction
      */
+    /**
+     * Create a custom generation with full control
+     * @param {string} prompt The text prompt
+     * @param {string} model The model name (e.g. fal-ai/qwen-image)
+     * @param {string} type The generation type (e.g. text-to-image)
+     * @param {string} optionsJson Optional JSON string for extra parameters
+     * @return {string} Generation ID or error message
+     * @customfunction
+     */
+    function GENERATE_CUSTOM(prompt, model, type, optionsJson = "{}") {
+        if (!prompt)
+            return "Please provide a prompt";
+        if (!model)
+            return "Please provide a model name";
+        if (!type)
+            return "Please provide a generation type";
+        try {
+            initApi();
+            let options = {};
+            try {
+                if (optionsJson)
+                    options = JSON.parse(optionsJson);
+            }
+            catch (e) {
+                return "Error parsing options JSON";
+            }
+            const request = {
+                prompt,
+                model,
+                generation_type: type,
+                title: prompt.substring(0, 100),
+                n: 1,
+                upload_ids: [],
+                keep_aspect_ratio: true,
+                ...options
+            };
+            const result = api.generations.create(request);
+            if (result && result.generation_id) {
+                return `Created: ${result.generation_id}`;
+            }
+            return "Generation created but no ID returned: " + JSON.stringify(result);
+        }
+        catch (err) {
+            return "Error: " + err.message;
+        }
+    }
+    /**
+     * Create a text-to-image generation
+     * @param {string} prompt The text prompt
+     * @return {string} Generation ID or error message
+     * @customfunction
+     */
     function CREATE_IMAGE(prompt) {
         if (!prompt)
             return "Please provide a prompt";
@@ -541,8 +618,8 @@ var GasEntry = (function (exports) {
             });
             // Create generation
             const result = api.generations.create(request);
-            if (result && result.id) {
-                return `Created: ${result.id}`;
+            if (result && result.generation_id) {
+                return `Created: ${result.generation_id}`;
             }
             return "Generation created but no ID returned";
         }
@@ -572,8 +649,8 @@ var GasEntry = (function (exports) {
             });
             // Create generation
             const result = api.generations.create(request);
-            if (result && result.id) {
-                return `Created: ${result.id}`;
+            if (result && result.generation_id) {
+                return `Created: ${result.generation_id}`;
             }
             return "Generation created but no ID returned";
         }
@@ -644,58 +721,105 @@ var GasEntry = (function (exports) {
             initApi();
             const sheet = SpreadsheetApp.getActiveSheet();
             const ui = SpreadsheetApp.getUi();
-            const result = ui.alert('Show Generations', 'This will refresh the generations data. Continue?', ui.ButtonSet.YES_NO);
-            if (result !== ui.Button.YES) {
+            // 1. Confirmation
+            const result = ui.alert('Show Generations', 'This will refresh the generations data and re-apply formatting. Continue?', ui.ButtonSet.YES_NO);
+            if (result !== ui.Button.YES)
                 return;
-            }
+            // 2. Fetch Data
             const generations = api.generations.list({ limit: 20 });
             if (!generations || !generations.generations) {
                 ui.alert('No generations found');
                 return;
             }
-            // Clear only data (preserve headers and formatting)
-            const lastRow = sheet.getLastRow();
-            if (lastRow > 1) {
-                sheet.getRange(2, 1, lastRow - 1, sheet.getLastColumn()).clearContent();
-            }
-            // Process each generation
-            let currentRow = 2;
+            // 3. Clean Slate (Best for "Option 1" design consistency)
+            sheet.clear();
+            // 4. Prepare Data Structure
+            const headers = ["ID", "Type", "Method", "Prompt", "Status", "Gen Image", "Upload Image"];
+            const outputRows = [headers]; // Start with headers
+            // 5. Process each generation into rows
             generations.generations.forEach((g) => {
                 var _a, _b;
                 // Filter out text generations
-                if (g.type_ === 'text' || g.generation_type === 'text') {
+                if (g.type_ === 'text' || g.generation_type === 'text')
                     return;
-                }
-                // Get URLs
                 const genUrls = ((_a = g.urls) === null || _a === void 0 ? void 0 : _a.generations_url) || [];
                 const uploadUrls = ((_b = g.urls) === null || _b === void 0 ? void 0 : _b.uploads) || [];
-                const genUrl = genUrls[0] || g.public_url || '';
-                const uploadUrl = uploadUrls[0] || '';
-                // Write basic data (columns 1-5)
-                sheet.getRange(currentRow, 1).setValue(g.id || '');
-                sheet.getRange(currentRow, 2).setValue(g.type_ || '');
-                sheet.getRange(currentRow, 3).setValue(g.generation_method || '');
-                sheet.getRange(currentRow, 4).setValue(g.prompt || '');
-                sheet.getRange(currentRow, 5).setValue(g.status || '');
-                // Insert IMAGE formulas for generated image (column 6)
-                if (genUrl) {
-                    sheet.getRange(currentRow, 6).setFormula(`=IMAGE("${genUrl}")`);
+                // If no array but public_url exists, use it
+                if (genUrls.length === 0 && g.public_url) {
+                    genUrls.push(g.public_url);
                 }
-                else {
-                    sheet.getRange(currentRow, 6).setValue('No image');
+                // Determine max rows needed for this specific item
+                const numGenImages = Math.max(genUrls.length, 1);
+                const numUploadImages = Math.max(uploadUrls.length, 0);
+                const rowsNeeded = Math.max(numGenImages, numUploadImages);
+                // Base Metadata (Shared across all rows for this ID)
+                const baseId = g.id || '';
+                const baseType = g.type_ || '';
+                const baseMethod = g.generation_method || '';
+                const basePrompt = g.prompt || '';
+                const baseStatus = g.status || '';
+                for (let i = 0; i < rowsNeeded; i++) {
+                    // Logic: Only fill metadata on the first row (i===0) to look cleaner
+                    // Subsequent rows get empty strings for metadata columns
+                    const rowData = [
+                        i === 0 ? baseId : "", // Col 1
+                        i === 0 ? baseType : "", // Col 2
+                        i === 0 ? baseMethod : "", // Col 3
+                        i === 0 ? basePrompt : "", // Col 4
+                        i === 0 ? baseStatus : "", // Col 5
+                        // Col 6: Generation Image Formula
+                        genUrls[i] ? `=IMAGE("${genUrls[i]}")` : (i === 0 && genUrls.length === 0 ? "No Image" : ""),
+                        // Col 7: Upload Image Formula
+                        uploadUrls[i] ? `=IMAGE("${uploadUrls[i]}")` : (i === 0 && uploadUrls.length === 0 ? "No Upload" : "")
+                    ];
+                    outputRows.push(rowData);
                 }
-                // Insert IMAGE formulas for upload image (column 7)
-                if (uploadUrl) {
-                    sheet.getRange(currentRow, 7).setFormula(`=IMAGE("${uploadUrl}")`);
-                }
-                else {
-                    sheet.getRange(currentRow, 7).setValue('No upload');
-                }
-                // Set row height for images to be visible (optional - can be removed if user wants full control)
-                // sheet.setRowHeight(currentRow, 150); 
-                currentRow++;
             });
-            ui.alert(`Refreshed ${currentRow - 2} generations!`);
+            // 6. Write Data to Sheet (One single operation = Fast!)
+            if (outputRows.length > 0) {
+                const numRows = outputRows.length;
+                const numCols = outputRows[0].length;
+                const range = sheet.getRange(1, 1, numRows, numCols);
+                range.setValues(outputRows);
+                // --- 7. APPLY "OPTION 1" DESIGN ---
+                // A. Sizing
+                // Set all data rows (2 to end) to 150px height for images
+                if (numRows > 1) {
+                    sheet.setRowHeights(2, numRows - 1, 150);
+                }
+                // Set nice column widths
+                sheet.setColumnWidth(1, 100); // ID
+                sheet.setColumnWidth(2, 80); // Type
+                sheet.setColumnWidth(3, 100); // Method
+                sheet.setColumnWidth(4, 250); // Prompt (Wide for readability)
+                sheet.setColumnWidth(5, 80); // Status
+                sheet.setColumnWidth(6, 150); // Gen Image
+                sheet.setColumnWidth(7, 150); // Upload Image
+                // Freeze Header
+                sheet.setFrozenRows(1);
+                // B. Alignment & Text
+                range.setVerticalAlignment("middle");
+                range.setHorizontalAlignment("center");
+                // Left align the Prompt column (Col 4) and wrap text
+                sheet.getRange(2, 4, numRows - 1, 1)
+                    .setHorizontalAlignment("left")
+                    .setWrap(true);
+                // C. Header Styling
+                const headerRange = sheet.getRange(1, 1, 1, numCols);
+                headerRange.setBackground("#4a86e8"); // Professional Blue
+                headerRange.setFontColor("#ffffff"); // White Text
+                headerRange.setFontWeight("bold");
+                headerRange.setFontSize(11);
+                // D. Borders (Grid lines)
+                range.setBorder(true, true, true, true, true, true, "#d9d9d9", SpreadsheetApp.BorderStyle.SOLID);
+                // E. Row Banding (Alternating Colors)
+                // Remove old banding just in case
+                const bandings = sheet.getRange(1, 1, sheet.getMaxRows(), numCols).getBandings();
+                bandings.forEach(b => b.remove());
+                // Apply new banding
+                // range.applyRowBanding(SpreadsheetApp.BandingTheme.LIGHT_GREY);
+            }
+            ui.alert(`Refreshed ${generations.generations.length} generations!`);
         }
         catch (e) {
             SpreadsheetApp.getUi().alert('Error: ' + e.message);
@@ -704,6 +828,7 @@ var GasEntry = (function (exports) {
 
     exports.CREATE_IMAGE = CREATE_IMAGE;
     exports.CREATE_VIDEO = CREATE_VIDEO;
+    exports.GENERATE_CUSTOM = GENERATE_CUSTOM;
     exports.GET_MODELS = GET_MODELS;
     exports.GET_MY_GENERATIONS = GET_MY_GENERATIONS;
     exports.GET_USER_USAGE = GET_USER_USAGE;
@@ -718,9 +843,52 @@ var GasEntry = (function (exports) {
 function onOpen() { return GasEntry.onOpen.apply(this, arguments); }
 function refreshData() { return GasEntry.refreshData.apply(this, arguments); }
 function showGenerations() { return GasEntry.showGenerations.apply(this, arguments); }
+
+/**
+ * Get current user usage stats
+ * @return {string} Usage info
+ * @customfunction
+ */
 function GET_USER_USAGE() { return GasEntry.GET_USER_USAGE.apply(this, arguments); }
+
+/**
+ * Get list of recent generations
+ * @return {string[][]} Table of generations
+ * @customfunction
+ */
 function GET_MY_GENERATIONS() { return GasEntry.GET_MY_GENERATIONS.apply(this, arguments); }
+
+/**
+ * Create a text-to-image generation
+ * @param {string} prompt The text prompt
+ * @return {string} Generation ID
+ * @customfunction
+ */
 function CREATE_IMAGE() { return GasEntry.CREATE_IMAGE.apply(this, arguments); }
+
+/**
+ * Create a text-to-video generation
+ * @param {string} prompt The text prompt
+ * @return {string} Generation ID
+ * @customfunction
+ */
 function CREATE_VIDEO() { return GasEntry.CREATE_VIDEO.apply(this, arguments); }
+
+/**
+ * Create a custom generation with full control
+ * @param {string} prompt The text prompt
+ * @param {string} model The model name
+ * @param {string} type The generation type
+ * @param {string} optionsJson Optional JSON options
+ * @return {string} Generation ID
+ * @customfunction
+ */
+function GENERATE_CUSTOM() { return GasEntry.GENERATE_CUSTOM.apply(this, arguments); }
+
+/**
+ * Get list of available models
+ * @return {string[][]} Table of models
+ * @customfunction
+ */
 function GET_MODELS() { return GasEntry.GET_MODELS.apply(this, arguments); }
         

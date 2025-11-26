@@ -218,13 +218,21 @@ export const getOperationType = (model: ModelConfig, hasImages: boolean = false)
 
 // Build generation request helper
 export interface GenerationRequest {
-  model_name: string
+  model: string
+  generation_type: string
   prompt: string
   width?: number
   height?: number
+  resolution?: number
+  aspect_ratio?: string
+  keep_aspect_ratio?: boolean
   num_frames?: number
   fps?: number
   negative_prompt?: string
+  n?: number
+  title?: string
+  sequence_id?: string
+  upload_ids?: string[]
   [key: string]: any
 }
 
@@ -233,9 +241,18 @@ export const buildGenerationRequest = (
   prompt: string,
   options: Partial<GenerationRequest> = {}
 ): GenerationRequest => {
+  // Determine generation type
+  const hasImages = options.upload_ids && options.upload_ids.length > 0
+  const generationType = getOperationType(model, hasImages)
+
   const request: GenerationRequest = {
-    model_name: model.name,
+    model: model.name,
+    generation_type: generationType,
     prompt,
+    title: prompt.substring(0, 100),
+    n: 1,
+    upload_ids: [],
+    keep_aspect_ratio: true,
     ...options
   }
   
@@ -243,11 +260,15 @@ export const buildGenerationRequest = (
   if (model.output_type === 'video') {
     request.width = request.width || 1280
     request.height = request.height || 720
+    request.resolution = request.resolution || 720
+    request.aspect_ratio = request.aspect_ratio || '16:9'
     request.num_frames = request.num_frames || 81
     request.fps = request.fps || 24
   } else {
-    request.width = request.width || 1024
-    request.height = request.height || 1024
+    request.width = request.width || 1280
+    request.height = request.height || 720
+    request.resolution = request.resolution || 720
+    request.aspect_ratio = request.aspect_ratio || '16:9'
   }
   
   return request
