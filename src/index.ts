@@ -1,6 +1,6 @@
 import { SyncPromise } from './SyncPromise';
 import { api, configureApi } from './api-client';
-import { getDefaultModelByType, getModelByName, buildGenerationRequest } from './model-config';
+import { getDefaultModelByType, getModelByIdentifier, buildGenerationRequest } from './model-config';
 
 // --- CONFIGURATION ---
 function initApi() {
@@ -12,35 +12,14 @@ function initApi() {
 
 // --- CUSTOM FUNCTIONS ---
 
-/**
- * Fetches user usage data directly in a cell.
- * @param {string} userId The user ID to lookup.
- * @return {string} The usage count formatted as text.
- * @customfunction
- */
-export function GET_USER_USAGE(userId: string): string {
-    if (!userId) return "Please provide a user ID";
 
-    try {
-        initApi();
-        const result = api.users.getUsage(userId);
-
-        if (result && result.plan_usage && result.plan_usage.image_generations) {
-            return `Used: ${result.plan_usage.image_generations.count}`;
-        }
-        return "No usage data found";
-
-    } catch (err: any) {
-        return "Error: " + err.message;
-    }
-}
 
 /**
  * Fetches the user's recent generations.
  * @return {string[][]} A table of generations (ID, Prompt, Status, Type).
  * @customfunction
  */
-export function GET_MY_GENERATIONS(): string[][] {
+export function EYOH_GET_MY_GENERATIONS(): string[][] {
     try {
         initApi();
         const result = api.generations.list({ limit: 10 });
@@ -81,15 +60,18 @@ export function GET_MY_GENERATIONS(): string[][] {
  * @customfunction
  */
 /**
- * Create a custom generation with full control
+ * Create a custom generation with full control.
+ * Returns a single-row table with the same columns as EYOH_GET_MY_GENERATIONS:
+ * [ID, Type, Generation Method, Prompt, Status, Generations, Uploads]
+ *
  * @param {string} prompt The text prompt
  * @param {string} model The model name (e.g. fal-ai/qwen-image)
  * @param {string} type The generation type (e.g. text-to-image)
  * @param {string} optionsJson Optional JSON string for extra parameters
- * @return {string} Generation ID or error message
+ * @return {string[][] | string} A single-row table or an error string
  * @customfunction
  */
-export function GENERATE_CUSTOM(prompt: string, model: string, type: string, optionsJson: string = "{}"): string {
+export function EYOH_GENERATE_CUSTOM(prompt: string, model: string, type: string, optionsJson: string = "{}"): any {
     if (!prompt) return "Please provide a prompt";
     if (!model) return "Please provide a model name";
     if (!type) return "Please provide a generation type";
@@ -118,7 +100,54 @@ export function GENERATE_CUSTOM(prompt: string, model: string, type: string, opt
         const result = api.generations.create(request);
 
         if (result && result.generation_id) {
-            return `Created: ${result.generation_id}`;
+            try {
+                const generationId = result.generation_id as string;
+
+                // Short polling loop (~10–15s max) to give the job a chance to complete.
+                // While this runs, Sheets will naturally show its own "Loading..." state.
+                const maxWaitMs = 15000; // ~15 seconds total
+                const pollIntervalMs = 1500; // 1.5 seconds between checks
+                const start = Date.now();
+
+                let g = api.generations.getById(generationId);
+
+                while (g && g.status !== 'completed' && (Date.now() - start) < maxWaitMs) {
+                    Utilities.sleep(pollIntervalMs);
+                    g = api.generations.getById(generationId);
+                }
+
+                // Match the row shape from EYOH_GET_MY_GENERATIONS:
+                // [ID, Type, Generation Method, Prompt, Status, Generations, Uploads]
+                const genUrls =
+                    (g && g.urls && Array.isArray(g.urls.generations_url) && g.urls.generations_url.length > 0
+                        ? g.urls.generations_url.join('\n')
+                        : (g && g.public_url) || '') || '';
+                const uploads =
+                    g && g.urls && Array.isArray(g.urls.uploads) && g.urls.uploads.length > 0
+                        ? g.urls.uploads.join('\n')
+                        : '';
+
+                let status = (g && g.status) || 'pending';
+                if (status !== 'completed') {
+                    // Hint the user how to refresh a single generation later
+                    status = `${status} (may still be processing; later you can use =EYOH_GET_GENERATION_BY_ID(ID) with this ID)`;
+                }
+
+                const row: string[] = [
+                    (g && g.id) || generationId || '',
+                    (g && g.generation_method) || '',
+                    (g && g.prompt) || request.prompt || '',
+                    status,
+                    genUrls,
+                    uploads
+                ];
+
+                // Return a single row (2D array) so it spills across the same row in Sheets
+                return [row];
+            } catch (fetchErr: any) {
+                // If fetching details fails, at least return the created ID with error info
+                return `Created: ${result.generation_id} (but failed to fetch details: ${fetchErr.message})`;
+            }
         }
         return "Generation created but no ID returned: " + JSON.stringify(result);
 
@@ -128,19 +157,39 @@ export function GENERATE_CUSTOM(prompt: string, model: string, type: string, opt
 }
 
 /**
- * Create a text-to-image generation
+ * Create a text-to-image generation.
+ * Uses only models that support "text-to-image" as defined in model-config.ts.
+ *
  * @param {string} prompt The text prompt
+ * @param {string} [modelIdentifier] Optional model ID or name from model-config (must support text-to-image)
  * @return {string} Generation ID or error message
  * @customfunction
  */
-export function CREATE_IMAGE(prompt: string): string {
+export function EYOH_CREATE_IMAGE(prompt: string, modelIdentifier?: string): string {
     if (!prompt) return "Please provide a prompt";
 
     try {
         initApi();
 
-        // Get default image model
-        const model = getDefaultModelByType('image');
+        // Resolve model from model-config.ts
+        // If a modelIdentifier is provided, use that; otherwise use the default image model.
+        let model = getDefaultModelByType('image');
+
+        if (modelIdentifier) {
+            const resolved = getModelByIdentifier(modelIdentifier);
+            if (!resolved) {
+                return `Unknown model: ${modelIdentifier}. Use EYOH_GET_MODELS() to see available models.`;
+            }
+
+            const supportsTextToImage = resolved.model_type?.some(
+                (t: any) => t.type === 'text-to-image' && t.is_active
+            );
+            if (!supportsTextToImage) {
+                return `Model "${modelIdentifier}" does not support text-to-image generations.`;
+            }
+
+            model = resolved;
+        }
 
         // Build generation request
         const request = buildGenerationRequest(model, prompt, {
@@ -167,7 +216,7 @@ export function CREATE_IMAGE(prompt: string): string {
  * @return {string} Generation ID or error message
  * @customfunction
  */
-export function CREATE_VIDEO(prompt: string): string {
+export function EYOH_CREATE_VIDEO(prompt: string): string {
     if (!prompt) return "Please provide a prompt";
 
     try {
@@ -202,7 +251,7 @@ export function CREATE_VIDEO(prompt: string): string {
  * @return {string[][]} Table of models
  * @customfunction
  */
-export function GET_MODELS(): string[][] {
+export function EYOH_GET_MODELS(): string[][] {
     try {
         initApi();
         const result = api.models.list({ is_active: true });
@@ -210,7 +259,7 @@ export function GET_MODELS(): string[][] {
         if (result && result.models) {
             const headers = ["Name", "Provider", "Type", "Description"];
             const rows = result.models.map((m: any) => [
-                m.display_name || m.name,
+                m.name,
                 m.provider || '',
                 m.model_type?.map((t: any) => t.type).join(', ') || '',
                 m.description || ''
@@ -224,11 +273,57 @@ export function GET_MODELS(): string[][] {
     }
 }
 
+/**
+ * Get a single generation by ID.
+ * Returns a single-row table with the same columns as EYOH_GET_MY_GENERATIONS:
+ * [ID, Type, Generation Method, Prompt, Status, Generations, Uploads]
+ *
+ * @param {string} generationId The generation ID to look up
+ * @return {string[][] | string} A single-row table or an error string
+ * @customfunction
+ */
+export function EYOH_GET_GENERATION_BY_ID(generationId: string): any {
+    if (!generationId) return "Please provide a generation ID";
+
+    try {
+        initApi();
+        const g = api.generations.getById(generationId);
+
+        if (!g) {
+            return "Error: Generation not found";
+        }
+
+        const genUrls =
+            (g && g.urls && Array.isArray(g.urls.generations_url) && g.urls.generations_url.length > 0
+                ? g.urls.generations_url.join('\n')
+                : (g && g.public_url) || '') || '';
+
+        const uploads =
+            g && g.urls && Array.isArray(g.urls.uploads) && g.urls.uploads.length > 0
+                ? g.urls.uploads.join('\n')
+                : '';
+
+        const row: string[] = [
+            g.id || generationId || '',
+            g.output_type || '',
+            g.generation_method || '',
+            g.prompt || '',
+            g.status || '',
+            genUrls,
+            uploads
+        ];
+
+        return [row];
+    } catch (err: any) {
+        return "Error: " + err.message;
+    }
+}
+
 // --- MENU ACTIONS ---
 
 export function onOpen() {
     SpreadsheetApp.getUi()
-        .createMenu('Dwarpaal')
+        .createMenu('EYOH')
         .addItem('Refresh Data', 'refreshData')
         .addItem('Show Generations', 'showGenerations')
         .addToUi();

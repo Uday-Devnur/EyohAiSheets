@@ -7,8 +7,12 @@ A Google Apps Script integration that brings the full power of Dheyo AI's API di
 ### 🔧 Custom Functions
 Write your own custom functions using the comprehensive API client:
 
-- **`GET_MY_GENERATIONS()`** - Fetch your recent AI generations
-- **`GET_USER_USAGE(userId)`** - Check usage metrics
+- **`EYOH_GET_MY_GENERATIONS()`** - Fetch your recent AI generations
+
+- **`EYOH_CREATE_IMAGE(prompt)`** - Create a text-to-image generation
+- **`EYOH_CREATE_VIDEO(prompt)`** - Create a text-to-video generation
+- **`EYOH_GET_MODELS()`** - Get list of available models
+- **`EYOH_GENERATE_CUSTOM(prompt, model, type, optionsJson)`** - Advanced generation with full control
 - Or create any custom function you need using the full API!
 
 ### 📋 Menu Actions
@@ -90,21 +94,48 @@ npm run push
 
 ### Using Built-in Custom Functions
 
-**Get your recent generations:**
+**Get your recent generations**
 ```excel
-=GET_MY_GENERATIONS()
+=EYOH_GET_MY_GENERATIONS()
 ```
-
 Returns a table with columns:
-| ID | Prompt | Status | Type | Created At |
-|---|---|---|---|---|
+| ID | Type | Generation Method | Prompt | Status | Generations | Uploads |
+|---|---|---|---|---|---|---|
 
-**Check user usage:**
+**Create an image**
 ```excel
-=GET_USER_USAGE("user-id-here")
+=EYOH_CREATE_IMAGE("A futuristic city at dusk, cinematic lighting")
 ```
+Generates an image using the default model defined in `src/model-config.ts`. Adjust the helper to change defaults such as resolution or aspect ratio.
 
-Returns: `Used: 42`
+**Create a video**
+```excel
+=EYOH_CREATE_VIDEO("Slow camera flyover of bioluminescent coral reefs")
+```
+Uses the preferred video model and automatically sets defaults like `1280x720`, 81 frames, and 24 fps. Update `buildGenerationRequest` if you want different defaults.
+
+**Generate with full control**
+```excel
+=EYOH_GENERATE_CUSTOM(
+  "Ultra-wide shot of a sleek electric motorcycle",
+  "fal-ai/wan/v2.2-a14b/text-to-video/turbo",
+  "text-to-video",
+  "{\"width\":1920,\"height\":1080,\"num_frames\":120}"
+)
+```
+Use any model name from `EYOH_GET_MODELS`, specify the generation type, and pass additional options as JSON (must be valid JSON text). Helpful for advanced workflows where you want to override defaults.
+
+**Refresh a single generation by ID**
+```excel
+=EYOH_GET_GENERATION_BY_ID(A2)
+```
+Where `A2` contains a generation ID (for example, returned by `EYOH_GENERATE_CUSTOM` or `EYOH_GET_MY_GENERATIONS`). This returns a single row with `[ID, Type, Generation Method, Prompt, Status, Generations, Uploads]` so you can quickly re-check the status and URLs for that specific job.
+
+**List available models**
+```excel
+=EYOH_GET_MODELS()
+```
+Returns a table of active models with name, provider, supported types, and description.
 
 ### Creating Your Own Custom Functions
 
@@ -115,7 +146,7 @@ Open `src/index.ts` and add new functions using the API client:
  * Get list of active models
  * @customfunction
  */
-export function GET_MODELS() {
+export function EYOH_GET_MODELS() {
   configureApi({
     baseURL: 'https://api.dheyo.ai',
     getToken: () => PropertiesService.getScriptProperties().getProperty('API_TOKEN')
@@ -144,7 +175,7 @@ npm run deploy
 
 And use in your sheet:
 ```excel
-=GET_MODELS()
+=EYOH_GET_MODELS()
 ```
 
 ## 🛠️ Development

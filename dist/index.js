@@ -438,6 +438,15 @@ var GasEntry = (function (exports) {
             : 'gemini-2.5-flash-image-preview';
         return typeModels.find(model => model.name === preferredName) || typeModels[0] || getDefaultModel();
     };
+    const getModelById = (id) => {
+        return MODEL_CONFIGS.find(model => model.id === id);
+    };
+    const getModelByName = (name) => {
+        return MODEL_CONFIGS.find(model => model.name === name);
+    };
+    const getModelByIdentifier = (identifier) => {
+        return getModelById(identifier) || getModelByName(identifier);
+    };
     const getOperationType = (model, hasImages = false) => {
         const operationTypes = model.model_type.filter(t => t.is_active).map(t => t.type);
         if (operationTypes.length === 1) {
@@ -492,32 +501,11 @@ var GasEntry = (function (exports) {
     }
     // --- CUSTOM FUNCTIONS ---
     /**
-     * Fetches user usage data directly in a cell.
-     * @param {string} userId The user ID to lookup.
-     * @return {string} The usage count formatted as text.
-     * @customfunction
-     */
-    function GET_USER_USAGE(userId) {
-        if (!userId)
-            return "Please provide a user ID";
-        try {
-            initApi();
-            const result = api.users.getUsage(userId);
-            if (result && result.plan_usage && result.plan_usage.image_generations) {
-                return `Used: ${result.plan_usage.image_generations.count}`;
-            }
-            return "No usage data found";
-        }
-        catch (err) {
-            return "Error: " + err.message;
-        }
-    }
-    /**
      * Fetches the user's recent generations.
      * @return {string[][]} A table of generations (ID, Prompt, Status, Type).
      * @customfunction
      */
-    function GET_MY_GENERATIONS() {
+    function EYOH_GET_MY_GENERATIONS() {
         try {
             initApi();
             const result = api.generations.list({ limit: 10 });
@@ -553,15 +541,18 @@ var GasEntry = (function (exports) {
      * @customfunction
      */
     /**
-     * Create a custom generation with full control
+     * Create a custom generation with full control.
+     * Returns a single-row table with the same columns as EYOH_GET_MY_GENERATIONS:
+     * [ID, Type, Generation Method, Prompt, Status, Generations, Uploads]
+     *
      * @param {string} prompt The text prompt
      * @param {string} model The model name (e.g. fal-ai/qwen-image)
      * @param {string} type The generation type (e.g. text-to-image)
      * @param {string} optionsJson Optional JSON string for extra parameters
-     * @return {string} Generation ID or error message
+     * @return {string[][] | string} A single-row table or an error string
      * @customfunction
      */
-    function GENERATE_CUSTOM(prompt, model, type, optionsJson = "{}") {
+    function EYOH_GENERATE_CUSTOM(prompt, model, type, optionsJson = "{}") {
         if (!prompt)
             return "Please provide a prompt";
         if (!model)
@@ -590,7 +581,46 @@ var GasEntry = (function (exports) {
             };
             const result = api.generations.create(request);
             if (result && result.generation_id) {
-                return `Created: ${result.generation_id}`;
+                try {
+                    const generationId = result.generation_id;
+                    // Short polling loop (~10–15s max) to give the job a chance to complete.
+                    // While this runs, Sheets will naturally show its own "Loading..." state.
+                    const maxWaitMs = 15000; // ~15 seconds total
+                    const pollIntervalMs = 1500; // 1.5 seconds between checks
+                    const start = Date.now();
+                    let g = api.generations.getById(generationId);
+                    while (g && g.status !== 'completed' && (Date.now() - start) < maxWaitMs) {
+                        Utilities.sleep(pollIntervalMs);
+                        g = api.generations.getById(generationId);
+                    }
+                    // Match the row shape from EYOH_GET_MY_GENERATIONS:
+                    // [ID, Type, Generation Method, Prompt, Status, Generations, Uploads]
+                    const genUrls = (g && g.urls && Array.isArray(g.urls.generations_url) && g.urls.generations_url.length > 0
+                        ? g.urls.generations_url.join('\n')
+                        : (g && g.public_url) || '') || '';
+                    const uploads = g && g.urls && Array.isArray(g.urls.uploads) && g.urls.uploads.length > 0
+                        ? g.urls.uploads.join('\n')
+                        : '';
+                    let status = (g && g.status) || 'pending';
+                    if (status !== 'completed') {
+                        // Hint the user how to refresh a single generation later
+                        status = `${status} (may still be processing; later you can use =EYOH_GET_GENERATION_BY_ID(ID) with this ID)`;
+                    }
+                    const row = [
+                        (g && g.id) || generationId || '',
+                        (g && g.generation_method) || '',
+                        (g && g.prompt) || request.prompt || '',
+                        status,
+                        genUrls,
+                        uploads
+                    ];
+                    // Return a single row (2D array) so it spills across the same row in Sheets
+                    return [row];
+                }
+                catch (fetchErr) {
+                    // If fetching details fails, at least return the created ID with error info
+                    return `Created: ${result.generation_id} (but failed to fetch details: ${fetchErr.message})`;
+                }
             }
             return "Generation created but no ID returned: " + JSON.stringify(result);
         }
@@ -599,18 +629,34 @@ var GasEntry = (function (exports) {
         }
     }
     /**
-     * Create a text-to-image generation
+     * Create a text-to-image generation.
+     * Uses only models that support "text-to-image" as defined in model-config.ts.
+     *
      * @param {string} prompt The text prompt
+     * @param {string} [modelIdentifier] Optional model ID or name from model-config (must support text-to-image)
      * @return {string} Generation ID or error message
      * @customfunction
      */
-    function CREATE_IMAGE(prompt) {
+    function EYOH_CREATE_IMAGE(prompt, modelIdentifier) {
+        var _a;
         if (!prompt)
             return "Please provide a prompt";
         try {
             initApi();
-            // Get default image model
-            const model = getDefaultModelByType('image');
+            // Resolve model from model-config.ts
+            // If a modelIdentifier is provided, use that; otherwise use the default image model.
+            let model = getDefaultModelByType('image');
+            if (modelIdentifier) {
+                const resolved = getModelByIdentifier(modelIdentifier);
+                if (!resolved) {
+                    return `Unknown model: ${modelIdentifier}. Use EYOH_GET_MODELS() to see available models.`;
+                }
+                const supportsTextToImage = (_a = resolved.model_type) === null || _a === void 0 ? void 0 : _a.some((t) => t.type === 'text-to-image' && t.is_active);
+                if (!supportsTextToImage) {
+                    return `Model "${modelIdentifier}" does not support text-to-image generations.`;
+                }
+                model = resolved;
+            }
             // Build generation request
             const request = buildGenerationRequest(model, prompt, {
                 width: 1024,
@@ -633,7 +679,7 @@ var GasEntry = (function (exports) {
      * @return {string} Generation ID or error message
      * @customfunction
      */
-    function CREATE_VIDEO(prompt) {
+    function EYOH_CREATE_VIDEO(prompt) {
         if (!prompt)
             return "Please provide a prompt";
         try {
@@ -663,7 +709,7 @@ var GasEntry = (function (exports) {
      * @return {string[][]} Table of models
      * @customfunction
      */
-    function GET_MODELS() {
+    function EYOH_GET_MODELS() {
         try {
             initApi();
             const result = api.models.list({ is_active: true });
@@ -672,7 +718,7 @@ var GasEntry = (function (exports) {
                 const rows = result.models.map((m) => {
                     var _a;
                     return [
-                        m.display_name || m.name,
+                        m.name,
                         m.provider || '',
                         ((_a = m.model_type) === null || _a === void 0 ? void 0 : _a.map((t) => t.type).join(', ')) || '',
                         m.description || ''
@@ -686,10 +732,49 @@ var GasEntry = (function (exports) {
             return [["Error", err.message]];
         }
     }
+    /**
+     * Get a single generation by ID.
+     * Returns a single-row table with the same columns as EYOH_GET_MY_GENERATIONS:
+     * [ID, Type, Generation Method, Prompt, Status, Generations, Uploads]
+     *
+     * @param {string} generationId The generation ID to look up
+     * @return {string[][] | string} A single-row table or an error string
+     * @customfunction
+     */
+    function EYOH_GET_GENERATION_BY_ID(generationId) {
+        if (!generationId)
+            return "Please provide a generation ID";
+        try {
+            initApi();
+            const g = api.generations.getById(generationId);
+            if (!g) {
+                return "Error: Generation not found";
+            }
+            const genUrls = (g && g.urls && Array.isArray(g.urls.generations_url) && g.urls.generations_url.length > 0
+                ? g.urls.generations_url.join('\n')
+                : (g && g.public_url) || '') || '';
+            const uploads = g && g.urls && Array.isArray(g.urls.uploads) && g.urls.uploads.length > 0
+                ? g.urls.uploads.join('\n')
+                : '';
+            const row = [
+                g.id || generationId || '',
+                g.output_type || '',
+                g.generation_method || '',
+                g.prompt || '',
+                g.status || '',
+                genUrls,
+                uploads
+            ];
+            return [row];
+        }
+        catch (err) {
+            return "Error: " + err.message;
+        }
+    }
     // --- MENU ACTIONS ---
     function onOpen() {
         SpreadsheetApp.getUi()
-            .createMenu('Dwarpaal')
+            .createMenu('EYOH')
             .addItem('Refresh Data', 'refreshData')
             .addItem('Show Generations', 'showGenerations')
             .addToUi();
@@ -814,9 +899,9 @@ var GasEntry = (function (exports) {
                 range.setBorder(true, true, true, true, true, true, "#d9d9d9", SpreadsheetApp.BorderStyle.SOLID);
                 // E. Row Banding (Alternating Colors)
                 // Remove old banding just in case
-                const bandings = sheet.getRange(1, 1, sheet.getMaxRows(), numCols).getBandings();
-                bandings.forEach(b => b.remove());
-                // Apply new banding
+                // const bandings = sheet.getRange(1, 1, sheet.getMaxRows(), numCols).getBandings();
+                // bandings.forEach(b => b.remove());
+                // // Apply new banding
                 // range.applyRowBanding(SpreadsheetApp.BandingTheme.LIGHT_GREY);
             }
             ui.alert(`Refreshed ${generations.generations.length} generations!`);
@@ -826,12 +911,12 @@ var GasEntry = (function (exports) {
         }
     }
 
-    exports.CREATE_IMAGE = CREATE_IMAGE;
-    exports.CREATE_VIDEO = CREATE_VIDEO;
-    exports.GENERATE_CUSTOM = GENERATE_CUSTOM;
-    exports.GET_MODELS = GET_MODELS;
-    exports.GET_MY_GENERATIONS = GET_MY_GENERATIONS;
-    exports.GET_USER_USAGE = GET_USER_USAGE;
+    exports.EYOH_CREATE_IMAGE = EYOH_CREATE_IMAGE;
+    exports.EYOH_CREATE_VIDEO = EYOH_CREATE_VIDEO;
+    exports.EYOH_GENERATE_CUSTOM = EYOH_GENERATE_CUSTOM;
+    exports.EYOH_GET_GENERATION_BY_ID = EYOH_GET_GENERATION_BY_ID;
+    exports.EYOH_GET_MODELS = EYOH_GET_MODELS;
+    exports.EYOH_GET_MY_GENERATIONS = EYOH_GET_MY_GENERATIONS;
     exports.onOpen = onOpen;
     exports.refreshData = refreshData;
     exports.showGenerations = showGenerations;
@@ -844,19 +929,14 @@ function onOpen() { return GasEntry.onOpen.apply(this, arguments); }
 function refreshData() { return GasEntry.refreshData.apply(this, arguments); }
 function showGenerations() { return GasEntry.showGenerations.apply(this, arguments); }
 
-/**
- * Get current user usage stats
- * @return {string} Usage info
- * @customfunction
- */
-function GET_USER_USAGE() { return GasEntry.GET_USER_USAGE.apply(this, arguments); }
+
 
 /**
  * Get list of recent generations
  * @return {string[][]} Table of generations
  * @customfunction
  */
-function GET_MY_GENERATIONS() { return GasEntry.GET_MY_GENERATIONS.apply(this, arguments); }
+function EYOH_GET_MY_GENERATIONS() { return GasEntry.EYOH_GET_MY_GENERATIONS.apply(this, arguments); }
 
 /**
  * Create a text-to-image generation
@@ -864,7 +944,7 @@ function GET_MY_GENERATIONS() { return GasEntry.GET_MY_GENERATIONS.apply(this, a
  * @return {string} Generation ID
  * @customfunction
  */
-function CREATE_IMAGE() { return GasEntry.CREATE_IMAGE.apply(this, arguments); }
+function EYOH_CREATE_IMAGE() { return GasEntry.EYOH_CREATE_IMAGE.apply(this, arguments); }
 
 /**
  * Create a text-to-video generation
@@ -872,7 +952,7 @@ function CREATE_IMAGE() { return GasEntry.CREATE_IMAGE.apply(this, arguments); }
  * @return {string} Generation ID
  * @customfunction
  */
-function CREATE_VIDEO() { return GasEntry.CREATE_VIDEO.apply(this, arguments); }
+function EYOH_CREATE_VIDEO() { return GasEntry.EYOH_CREATE_VIDEO.apply(this, arguments); }
 
 /**
  * Create a custom generation with full control
@@ -883,12 +963,12 @@ function CREATE_VIDEO() { return GasEntry.CREATE_VIDEO.apply(this, arguments); }
  * @return {string} Generation ID
  * @customfunction
  */
-function GENERATE_CUSTOM() { return GasEntry.GENERATE_CUSTOM.apply(this, arguments); }
+function EYOH_GENERATE_CUSTOM() { return GasEntry.EYOH_GENERATE_CUSTOM.apply(this, arguments); }
 
 /**
  * Get list of available models
  * @return {string[][]} Table of models
  * @customfunction
  */
-function GET_MODELS() { return GasEntry.GET_MODELS.apply(this, arguments); }
+function EYOH_GET_MODELS() { return GasEntry.EYOH_GET_MODELS.apply(this, arguments); }
         

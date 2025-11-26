@@ -14,19 +14,14 @@ function onOpen() { return GasEntry.onOpen.apply(this, arguments); }
 function refreshData() { return GasEntry.refreshData.apply(this, arguments); }
 function showGenerations() { return GasEntry.showGenerations.apply(this, arguments); }
 
-/**
- * Get current user usage stats
- * @return {string} Usage info
- * @customfunction
- */
-function GET_USER_USAGE() { return GasEntry.GET_USER_USAGE.apply(this, arguments); }
+
 
 /**
  * Get list of recent generations
  * @return {string[][]} Table of generations
  * @customfunction
  */
-function GET_MY_GENERATIONS() { return GasEntry.GET_MY_GENERATIONS.apply(this, arguments); }
+function EYOH_GET_MY_GENERATIONS() { return GasEntry.EYOH_GET_MY_GENERATIONS.apply(this, arguments); }
 
 /**
  * Create a text-to-image generation
@@ -34,7 +29,7 @@ function GET_MY_GENERATIONS() { return GasEntry.GET_MY_GENERATIONS.apply(this, a
  * @return {string} Generation ID
  * @customfunction
  */
-function CREATE_IMAGE() { return GasEntry.CREATE_IMAGE.apply(this, arguments); }
+function EYOH_CREATE_IMAGE() { return GasEntry.EYOH_CREATE_IMAGE.apply(this, arguments); }
 
 /**
  * Create a text-to-video generation
@@ -42,7 +37,7 @@ function CREATE_IMAGE() { return GasEntry.CREATE_IMAGE.apply(this, arguments); }
  * @return {string} Generation ID
  * @customfunction
  */
-function CREATE_VIDEO() { return GasEntry.CREATE_VIDEO.apply(this, arguments); }
+function EYOH_CREATE_VIDEO() { return GasEntry.EYOH_CREATE_VIDEO.apply(this, arguments); }
 
 /**
  * Create a custom generation with full control
@@ -53,14 +48,14 @@ function CREATE_VIDEO() { return GasEntry.CREATE_VIDEO.apply(this, arguments); }
  * @return {string} Generation ID
  * @customfunction
  */
-function GENERATE_CUSTOM() { return GasEntry.GENERATE_CUSTOM.apply(this, arguments); }
+function EYOH_GENERATE_CUSTOM() { return GasEntry.EYOH_GENERATE_CUSTOM.apply(this, arguments); }
 
 /**
  * Get list of available models
  * @return {string[][]} Table of models
  * @customfunction
  */
-function GET_MODELS() { return GasEntry.GET_MODELS.apply(this, arguments); }
+function EYOH_GET_MODELS() { return GasEntry.EYOH_GET_MODELS.apply(this, arguments); }
         `
     },
     plugins: [
