@@ -64,6 +64,15 @@ function EYOH_GET_MODELS() { return GasEntry.EYOH_GET_MODELS.apply(this, argumen
  * @customfunction
  */
 function EYOH_GET_GENERATION_BY_ID() { return GasEntry.EYOH_GET_GENERATION_BY_ID.apply(this, arguments); }
+
+/**
+ * Enhance a prompt using Dheyo's prompt_enhancer.
+ * @param {string} prompt The original prompt to enhance
+ * @param {string} [mediaType] Optional media type ("image" or "video"), defaults to "image"
+ * @return {string} The enhanced prompt
+ * @customfunction
+ */
+function EYOH_ENHANCE_PROMPT() { return GasEntry.EYOH_ENHANCE_PROMPT.apply(this, arguments); }
         `
     },
     plugins: [

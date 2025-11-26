@@ -608,6 +608,7 @@ var GasEntry = (function (exports) {
                     }
                     const row = [
                         (g && g.id) || generationId || '',
+                        (g && g.output_type) || '',
                         (g && g.generation_method) || '',
                         (g && g.prompt) || request.prompt || '',
                         status,
@@ -786,6 +787,39 @@ var GasEntry = (function (exports) {
             return "Error: " + err.message;
         }
     }
+    /**
+     * Enhance a prompt using Dheyo's prompt_enhancer.
+     * Returns only the enhanced prompt string so it fits in a single cell.
+     *
+     * @param {string} prompt The original prompt to enhance
+     * @param {string} [mediaType] Optional media type ("image" or "video"), defaults to "image"
+     * @return {string} The enhanced prompt or an error message
+     * @customfunction
+     */
+    function EYOH_ENHANCE_PROMPT(prompt, mediaType = "image") {
+        if (!prompt)
+            return "Please provide a prompt";
+        try {
+            initApi();
+            const body = {
+                prompt,
+                generation_type: "prompt-enhancement",
+                model: null,
+                upload_ids: [],
+                media_type: mediaType || "image",
+                trigger_words: null
+            };
+            const result = api.generations.promptEnhancer(body);
+            const enhanced = (result &&
+                result.service_response &&
+                result.service_response.enhanced_prompt) ||
+                "";
+            return enhanced || prompt;
+        }
+        catch (err) {
+            return "Error: " + err.message;
+        }
+    }
     // --- MENU ACTIONS ---
     function onOpen() {
         SpreadsheetApp.getUi()
@@ -823,9 +857,12 @@ var GasEntry = (function (exports) {
             const sheet = SpreadsheetApp.getActiveSheet();
             const ui = SpreadsheetApp.getUi();
             // 1. Confirmation
-            const result = ui.alert('Show Generations', 'This will refresh the generations data and re-apply formatting. Continue?', ui.ButtonSet.YES_NO);
-            if (result !== ui.Button.YES)
-                return;
+            // const result = ui.alert(
+            //     'Show Generations',
+            //     'This will refresh the generations data and re-apply formatting. Continue?',
+            //     ui.ButtonSet.YES_NO
+            // );
+            // if (result !== ui.Button.YES) return;
             // 2. Fetch Data
             const generations = api.generations.list({ limit: 20 });
             if (!generations || !generations.generations) {
@@ -984,6 +1021,7 @@ var GasEntry = (function (exports) {
 
     exports.EYOH_CREATE_IMAGE = EYOH_CREATE_IMAGE;
     exports.EYOH_CREATE_VIDEO = EYOH_CREATE_VIDEO;
+    exports.EYOH_ENHANCE_PROMPT = EYOH_ENHANCE_PROMPT;
     exports.EYOH_GENERATE_CUSTOM = EYOH_GENERATE_CUSTOM;
     exports.EYOH_GET_GENERATION_BY_ID = EYOH_GET_GENERATION_BY_ID;
     exports.EYOH_GET_MODELS = EYOH_GET_MODELS;
@@ -1051,4 +1089,13 @@ function EYOH_GET_MODELS() { return GasEntry.EYOH_GET_MODELS.apply(this, argumen
  * @customfunction
  */
 function EYOH_GET_GENERATION_BY_ID() { return GasEntry.EYOH_GET_GENERATION_BY_ID.apply(this, arguments); }
+
+/**
+ * Enhance a prompt using Dheyo's prompt_enhancer.
+ * @param {string} prompt The original prompt to enhance
+ * @param {string} [mediaType] Optional media type ("image" or "video"), defaults to "image"
+ * @return {string} The enhanced prompt
+ * @customfunction
+ */
+function EYOH_ENHANCE_PROMPT() { return GasEntry.EYOH_ENHANCE_PROMPT.apply(this, arguments); }
         

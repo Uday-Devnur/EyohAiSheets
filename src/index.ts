@@ -135,6 +135,7 @@ export function EYOH_GENERATE_CUSTOM(prompt: string, model: string, type: string
 
                 const row: string[] = [
                     (g && g.id) || generationId || '',
+                    (g && g.output_type) || '',
                     (g && g.generation_method) || '',
                     (g && g.prompt) || request.prompt || '',
                     status,
@@ -333,6 +334,44 @@ export function EYOH_GET_GENERATION_BY_ID(generationId: string): any {
         ];
 
         return [headers, row];
+    } catch (err: any) {
+        return "Error: " + err.message;
+    }
+}
+
+/**
+ * Enhance a prompt using Dheyo's prompt_enhancer.
+ * Returns only the enhanced prompt string so it fits in a single cell.
+ *
+ * @param {string} prompt The original prompt to enhance
+ * @param {string} [mediaType] Optional media type ("image" or "video"), defaults to "image"
+ * @return {string} The enhanced prompt or an error message
+ * @customfunction
+ */
+export function EYOH_ENHANCE_PROMPT(prompt: string, mediaType: string = "image"): string {
+    if (!prompt) return "Please provide a prompt";
+
+    try {
+        initApi();
+
+        const body = {
+            prompt,
+            generation_type: "prompt-enhancement",
+            model: null,
+            upload_ids: [] as string[],
+            media_type: mediaType || "image",
+            trigger_words: null
+        };
+
+        const result = api.generations.promptEnhancer(body as any);
+
+        const enhanced =
+            (result &&
+                result.service_response &&
+                (result.service_response as any).enhanced_prompt) ||
+            "";
+
+        return enhanced || prompt;
     } catch (err: any) {
         return "Error: " + err.message;
     }
