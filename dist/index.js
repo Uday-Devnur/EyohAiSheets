@@ -676,16 +676,29 @@ var GasEntry = (function (exports) {
     /**
      * Create a text-to-video generation
      * @param {string} prompt The text prompt
+     * @param {string} [modelIdentifier] Optional model ID or name from model-config (must support text-to-video)
      * @return {string} Generation ID or error message
      * @customfunction
      */
-    function EYOH_CREATE_VIDEO(prompt) {
+    function EYOH_CREATE_VIDEO(prompt, modelIdentifier) {
+        var _a;
         if (!prompt)
             return "Please provide a prompt";
         try {
             initApi();
             // Get default video model (Veo 3.0 Fast Preview)
-            const model = getDefaultModelByType('video');
+            let model = getDefaultModelByType('video');
+            if (modelIdentifier) {
+                const resolved = getModelByIdentifier(modelIdentifier);
+                if (!resolved) {
+                    return `Unknown model: ${modelIdentifier}. Use EYOH_GET_MODELS() to see available models.`;
+                }
+                const supportsTextToVideo = (_a = resolved.model_type) === null || _a === void 0 ? void 0 : _a.some((t) => t.type === 'text-to-video' && t.is_active);
+                if (!supportsTextToVideo) {
+                    return `Model "${modelIdentifier}" does not support text-to-video generations.`;
+                }
+                model = resolved;
+            }
             // Build generation request
             const request = buildGenerationRequest(model, prompt, {
                 width: 1280,
@@ -734,8 +747,8 @@ var GasEntry = (function (exports) {
     }
     /**
      * Get a single generation by ID.
-     * Returns a single-row table with the same columns as EYOH_GET_MY_GENERATIONS:
-     * [ID, Type, Generation Method, Prompt, Status, Generations, Uploads]
+     * Returns a single-row table with columns:
+     * [ID, Prompt, Model, Generations, Uploads]
      *
      * @param {string} generationId The generation ID to look up
      * @return {string[][] | string} A single-row table or an error string
@@ -750,22 +763,24 @@ var GasEntry = (function (exports) {
             if (!g) {
                 return "Error: Generation not found";
             }
+            // Build URL strings
             const genUrls = (g && g.urls && Array.isArray(g.urls.generations_url) && g.urls.generations_url.length > 0
                 ? g.urls.generations_url.join('\n')
                 : (g && g.public_url) || '') || '';
             const uploads = g && g.urls && Array.isArray(g.urls.uploads) && g.urls.uploads.length > 0
                 ? g.urls.uploads.join('\n')
                 : '';
+            // Headers: [ID, Prompt, Model, Generations, Uploads]
+            const headers = ["ID", "Prompt", "Model", "Generations", "Uploads"];
             const row = [
                 g.id || generationId || '',
-                g.output_type || '',
-                g.generation_method || '',
                 g.prompt || '',
-                g.status || '',
+                // Prefer explicit model field; fall back to generation_method if model is missing
+                g.model || g.model_name || '',
                 genUrls,
                 uploads
             ];
-            return [row];
+            return [headers, row];
         }
         catch (err) {
             return "Error: " + err.message;
@@ -777,6 +792,7 @@ var GasEntry = (function (exports) {
             .createMenu('EYOH')
             .addItem('Refresh Data', 'refreshData')
             .addItem('Show Generations', 'showGenerations')
+            .addItem('Generate Image + Show', 'generateImageAndShow')
             .addToUi();
     }
     function refreshData() {
@@ -910,6 +926,61 @@ var GasEntry = (function (exports) {
             SpreadsheetApp.getUi().alert('Error: ' + e.message);
         }
     }
+    function generateImageAndShow() {
+        generateImageAndShowAsync().catch(err => console.error(err));
+    }
+    async function generateImageAndShowAsync() {
+        initApi();
+        const ui = SpreadsheetApp.getUi();
+        const promptResp = ui.prompt('Create Image', 'Enter your prompt:', ui.ButtonSet.OK_CANCEL);
+        if (promptResp.getSelectedButton() !== ui.Button.OK)
+            return;
+        const prompt = promptResp.getResponseText().trim();
+        if (!prompt) {
+            ui.alert('Prompt is required.');
+            return;
+        }
+        // Resolve available text-to-image models
+        const imageModels = getModelsByType('image').filter((m) => Array.isArray(m.model_type) && m.model_type.some((t) => t.type === 'text-to-image' && t.is_active));
+        if (!imageModels.length) {
+            ui.alert('No text-to-image models are currently available. Please check EYOH_GET_MODELS().');
+            return;
+        }
+        const defaultModel = getDefaultModelByType('image');
+        const optionsText = imageModels
+            .map((m, idx) => `${idx + 1}. ${m.display_name} (${m.name})`)
+            .join('\n');
+        const modelResp = ui.prompt('Select Image Model', 'Choose a model number from the list below, or leave blank for the default.\n\n' +
+            optionsText +
+            `\n\nDefault: ${defaultModel.display_name} (${defaultModel.name})`, ui.ButtonSet.OK_CANCEL);
+        if (modelResp.getSelectedButton() !== ui.Button.OK)
+            return;
+        const modelInput = modelResp.getResponseText().trim();
+        let selectedModel = defaultModel;
+        if (modelInput) {
+            const asIndex = parseInt(modelInput, 10);
+            if (!isNaN(asIndex) && asIndex >= 1 && asIndex <= imageModels.length) {
+                selectedModel = imageModels[asIndex - 1];
+            }
+            else {
+                const byIdentifier = imageModels.find((m) => m.id === modelInput ||
+                    m.name === modelInput ||
+                    m.display_name === modelInput);
+                if (byIdentifier) {
+                    selectedModel = byIdentifier;
+                }
+                else {
+                    ui.alert('Invalid selection. Using default image model.');
+                }
+            }
+        }
+        // 1. Create the generation with the selected model
+        const result = EYOH_CREATE_IMAGE(prompt, selectedModel.name);
+        // Optional: show the ID / error
+        ui.alert(String(result));
+        // 2. Refresh the visual generations table
+        await showGenerationsAsync();
+    }
 
     exports.EYOH_CREATE_IMAGE = EYOH_CREATE_IMAGE;
     exports.EYOH_CREATE_VIDEO = EYOH_CREATE_VIDEO;
@@ -917,6 +988,7 @@ var GasEntry = (function (exports) {
     exports.EYOH_GET_GENERATION_BY_ID = EYOH_GET_GENERATION_BY_ID;
     exports.EYOH_GET_MODELS = EYOH_GET_MODELS;
     exports.EYOH_GET_MY_GENERATIONS = EYOH_GET_MY_GENERATIONS;
+    exports.generateImageAndShow = generateImageAndShow;
     exports.onOpen = onOpen;
     exports.refreshData = refreshData;
     exports.showGenerations = showGenerations;
@@ -928,7 +1000,7 @@ var GasEntry = (function (exports) {
 function onOpen() { return GasEntry.onOpen.apply(this, arguments); }
 function refreshData() { return GasEntry.refreshData.apply(this, arguments); }
 function showGenerations() { return GasEntry.showGenerations.apply(this, arguments); }
-
+function generateImageAndShow() { return GasEntry.generateImageAndShow.apply(this, arguments); }
 
 
 /**
@@ -971,4 +1043,12 @@ function EYOH_GENERATE_CUSTOM() { return GasEntry.EYOH_GENERATE_CUSTOM.apply(thi
  * @customfunction
  */
 function EYOH_GET_MODELS() { return GasEntry.EYOH_GET_MODELS.apply(this, arguments); }
+
+/**
+ * Get a single generation by ID.
+ * @param {string} generationId The generation ID to look up
+ * @return {string[][] | string} A single-row table or an error string
+ * @customfunction
+ */
+function EYOH_GET_GENERATION_BY_ID() { return GasEntry.EYOH_GET_GENERATION_BY_ID.apply(this, arguments); }
         

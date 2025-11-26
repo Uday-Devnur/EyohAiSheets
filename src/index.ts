@@ -1,6 +1,6 @@
 import { SyncPromise } from './SyncPromise';
 import { api, configureApi } from './api-client';
-import { getDefaultModelByType, getModelByIdentifier, buildGenerationRequest } from './model-config';
+import { getDefaultModelByType, getModelByIdentifier, buildGenerationRequest, getModelsByType } from './model-config';
 
 // --- CONFIGURATION ---
 function initApi() {
@@ -213,17 +213,34 @@ export function EYOH_CREATE_IMAGE(prompt: string, modelIdentifier?: string): str
 /**
  * Create a text-to-video generation
  * @param {string} prompt The text prompt
+ * @param {string} [modelIdentifier] Optional model ID or name from model-config (must support text-to-video)
  * @return {string} Generation ID or error message
  * @customfunction
  */
-export function EYOH_CREATE_VIDEO(prompt: string): string {
+export function EYOH_CREATE_VIDEO(prompt: string, modelIdentifier?: string): string {
     if (!prompt) return "Please provide a prompt";
 
     try {
         initApi();
 
         // Get default video model (Veo 3.0 Fast Preview)
-        const model = getDefaultModelByType('video');
+        let model = getDefaultModelByType('video');
+
+        if (modelIdentifier) {
+            const resolved = getModelByIdentifier(modelIdentifier);
+            if (!resolved) {
+                return `Unknown model: ${modelIdentifier}. Use EYOH_GET_MODELS() to see available models.`;
+            }
+
+            const supportsTextToVideo = resolved.model_type?.some(
+                (t: any) => t.type === 'text-to-video' && t.is_active
+            );
+            if (!supportsTextToVideo) {
+                return `Model "${modelIdentifier}" does not support text-to-video generations.`;
+            }
+
+            model = resolved;
+        }
 
         // Build generation request
         const request = buildGenerationRequest(model, prompt, {
@@ -275,8 +292,8 @@ export function EYOH_GET_MODELS(): string[][] {
 
 /**
  * Get a single generation by ID.
- * Returns a single-row table with the same columns as EYOH_GET_MY_GENERATIONS:
- * [ID, Type, Generation Method, Prompt, Status, Generations, Uploads]
+ * Returns a single-row table with columns:
+ * [ID, Prompt, Model, Generations, Uploads]
  *
  * @param {string} generationId The generation ID to look up
  * @return {string[][] | string} A single-row table or an error string
@@ -293,6 +310,7 @@ export function EYOH_GET_GENERATION_BY_ID(generationId: string): any {
             return "Error: Generation not found";
         }
 
+        // Build URL strings
         const genUrls =
             (g && g.urls && Array.isArray(g.urls.generations_url) && g.urls.generations_url.length > 0
                 ? g.urls.generations_url.join('\n')
@@ -303,17 +321,18 @@ export function EYOH_GET_GENERATION_BY_ID(generationId: string): any {
                 ? g.urls.uploads.join('\n')
                 : '';
 
+        // Headers: [ID, Prompt, Model, Generations, Uploads]
+        const headers: string[] = ["ID", "Prompt", "Model", "Generations", "Uploads"];
         const row: string[] = [
             g.id || generationId || '',
-            g.output_type || '',
-            g.generation_method || '',
             g.prompt || '',
-            g.status || '',
+            // Prefer explicit model field; fall back to generation_method if model is missing
+            (g as any).model || (g as any).model_name || '',
             genUrls,
             uploads
         ];
 
-        return [row];
+        return [headers, row];
     } catch (err: any) {
         return "Error: " + err.message;
     }
@@ -326,6 +345,8 @@ export function onOpen() {
         .createMenu('EYOH')
         .addItem('Refresh Data', 'refreshData')
         .addItem('Show Generations', 'showGenerations')
+  .addItem('Generate Image + Show', 'generateImageAndShow')
+
         .addToUi();
 }
 
@@ -360,13 +381,13 @@ async function showGenerationsAsync() {
         const ui = SpreadsheetApp.getUi();
 
         // 1. Confirmation
-        const result = ui.alert(
-            'Show Generations',
-            'This will refresh the generations data and re-apply formatting. Continue?',
-            ui.ButtonSet.YES_NO
-        );
+        // const result = ui.alert(
+        //     'Show Generations',
+        //     'This will refresh the generations data and re-apply formatting. Continue?',
+        //     ui.ButtonSet.YES_NO
+        // );
 
-        if (result !== ui.Button.YES) return;
+        // if (result !== ui.Button.YES) return;
 
         // 2. Fetch Data
         const generations = api.generations.list({ limit: 20 });
@@ -489,4 +510,78 @@ async function showGenerationsAsync() {
         SpreadsheetApp.getUi().alert('Error: ' + e.message);
     }
 }
+
+export function generateImageAndShow() {
+    generateImageAndShowAsync().catch(err => console.error(err));
+  }
+  
+  async function generateImageAndShowAsync() {
+    initApi();
+    const ui = SpreadsheetApp.getUi();
+  
+    const promptResp = ui.prompt('Create Image', 'Enter your prompt:', ui.ButtonSet.OK_CANCEL);
+    if (promptResp.getSelectedButton() !== ui.Button.OK) return;
+  
+    const prompt = promptResp.getResponseText().trim();
+    if (!prompt) {
+      ui.alert('Prompt is required.');
+      return;
+    }
+
+    // Resolve available text-to-image models
+    const imageModels = getModelsByType('image').filter((m: any) =>
+      Array.isArray(m.model_type) && m.model_type.some((t: any) => t.type === 'text-to-image' && t.is_active)
+    );
+
+    if (!imageModels.length) {
+      ui.alert('No text-to-image models are currently available. Please check EYOH_GET_MODELS().');
+      return;
+    }
+
+    const defaultModel = getDefaultModelByType('image');
+    const optionsText = imageModels
+      .map((m: any, idx: number) => `${idx + 1}. ${m.display_name} (${m.name})`)
+      .join('\n');
+
+    const modelResp = ui.prompt(
+      'Select Image Model',
+      'Choose a model number from the list below, or leave blank for the default.\n\n' +
+      optionsText +
+      `\n\nDefault: ${defaultModel.display_name} (${defaultModel.name})`,
+      ui.ButtonSet.OK_CANCEL
+    );
+
+    if (modelResp.getSelectedButton() !== ui.Button.OK) return;
+
+    const modelInput = modelResp.getResponseText().trim();
+    let selectedModel: any = defaultModel;
+
+    if (modelInput) {
+      const asIndex = parseInt(modelInput, 10);
+      if (!isNaN(asIndex) && asIndex >= 1 && asIndex <= imageModels.length) {
+        selectedModel = imageModels[asIndex - 1];
+      } else {
+        const byIdentifier = imageModels.find(
+          (m: any) =>
+            m.id === modelInput ||
+            m.name === modelInput ||
+            m.display_name === modelInput
+        );
+        if (byIdentifier) {
+          selectedModel = byIdentifier;
+        } else {
+          ui.alert('Invalid selection. Using default image model.');
+        }
+      }
+    }
+  
+    // 1. Create the generation with the selected model
+    const result = EYOH_CREATE_IMAGE(prompt, selectedModel.name);
+  
+    // Optional: show the ID / error
+    ui.alert(String(result));
+  
+    // 2. Refresh the visual generations table
+    await showGenerationsAsync();
+  }
 

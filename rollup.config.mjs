@@ -13,7 +13,7 @@ export default {
 function onOpen() { return GasEntry.onOpen.apply(this, arguments); }
 function refreshData() { return GasEntry.refreshData.apply(this, arguments); }
 function showGenerations() { return GasEntry.showGenerations.apply(this, arguments); }
-
+function generateImageAndShow() { return GasEntry.generateImageAndShow.apply(this, arguments); }
 
 
 /**
@@ -56,6 +56,14 @@ function EYOH_GENERATE_CUSTOM() { return GasEntry.EYOH_GENERATE_CUSTOM.apply(thi
  * @customfunction
  */
 function EYOH_GET_MODELS() { return GasEntry.EYOH_GET_MODELS.apply(this, arguments); }
+
+/**
+ * Get a single generation by ID.
+ * @param {string} generationId The generation ID to look up
+ * @return {string[][] | string} A single-row table or an error string
+ * @customfunction
+ */
+function EYOH_GET_GENERATION_BY_ID() { return GasEntry.EYOH_GET_GENERATION_BY_ID.apply(this, arguments); }
         `
     },
     plugins: [
