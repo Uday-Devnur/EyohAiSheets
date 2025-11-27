@@ -131,6 +131,18 @@ Use any model name from `EYOH_GET_MODELS`, specify the generation type, and pass
 ```
 Where `A2` contains a generation ID (for example, returned by `EYOH_GENERATE_CUSTOM` or `EYOH_GET_MY_GENERATIONS`). This returns a single row with `[ID, Type, Generation Method, Prompt, Status, Generations, Uploads]` so you can quickly re-check the status and URLs for that specific job.
 
+**List your sequences**
+```excel
+=EYOH_GET_SEQUENCES()
+```
+Returns `[ID, Name, Description, Type, Created At, Updated At]` for every sequence tied to your account so you can pick the sequence IDs you care about.
+
+**Show generations inside a sequence**
+```excel
+=EYOH_GET_SEQUENCE_GENERATIONS(B2)
+```
+Where `B2` holds a sequence ID. Outputs `[Sequence ID, Sequence Name, Generation ID, Type, Generation Method, Prompt, Status, Generations, Uploads, Created At]` for each generation stored within that sequence.
+
 **List available models**
 ```excel
 =EYOH_GET_MODELS()

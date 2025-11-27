@@ -59,11 +59,24 @@ function EYOH_GET_MODELS() { return GasEntry.EYOH_GET_MODELS.apply(this, argumen
 
 /**
  * Get a single generation by ID.
- * @param {string} generationId The generation ID to look up
- * @return {string[][] | string} A single-row table or an error string
  * @customfunction
  */
 function EYOH_GET_GENERATION_BY_ID() { return GasEntry.EYOH_GET_GENERATION_BY_ID.apply(this, arguments); }
+
+/**
+ * Get list of sequences
+ * @return {string[][]} Table of sequences
+ * @customfunction
+ */
+function EYOH_GET_SEQUENCES() { return GasEntry.EYOH_GET_SEQUENCES.apply(this, arguments); }
+
+/**
+ * Get generations for a sequence
+ * @param {string} sequenceId Sequence identifier
+ * @return {string[][] | string} Table of generations
+ * @customfunction
+ */
+function EYOH_GET_SEQUENCE_GENERATIONS() { return GasEntry.EYOH_GET_SEQUENCE_GENERATIONS.apply(this, arguments); }
 
 /**
  * Enhance a prompt using Dheyo's prompt_enhancer.
