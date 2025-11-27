@@ -285,6 +285,14 @@ var GasEntry = (function (exports) {
         },
     };
 
+    // Centralized API initialization so it can be reused across modules.
+    function initApi() {
+        configureApi({
+            baseURL: 'https://api.dheyo.ai',
+            getToken: () => PropertiesService.getScriptProperties().getProperty('API_TOKEN')
+        });
+    }
+
     // Model configuration for Dheyo AI generations
     // Adapted for Google Sheets environment
     const DEFAULT_VIDEO_FIELDS = {
@@ -492,14 +500,6 @@ var GasEntry = (function (exports) {
         return request;
     };
 
-    // --- CONFIGURATION ---
-    function initApi() {
-        configureApi({
-            baseURL: 'https://api.dheyo.ai',
-            getToken: () => PropertiesService.getScriptProperties().getProperty('API_TOKEN')
-        });
-    }
-    // --- CUSTOM FUNCTIONS ---
     /**
      * Fetches the user's recent generations.
      * @return {string[][]} A table of generations (ID, Prompt, Status, Type).
@@ -534,12 +534,6 @@ var GasEntry = (function (exports) {
             return [["Error", err.message]];
         }
     }
-    /**
-     * Create a text-to-image generation
-     * @param {string} prompt The text prompt
-     * @return {string} Generation ID or error message
-     * @customfunction
-     */
     /**
      * Create a custom generation with full control.
      * Returns a single-row table with the same columns as EYOH_GET_MY_GENERATIONS:
@@ -719,6 +713,108 @@ var GasEntry = (function (exports) {
         }
     }
     /**
+     * Get a single generation by ID.
+     * Returns a single-row table with columns:
+     * [ID, Prompt, Model, Generations, Uploads]
+     *
+     * @param {string} generationId The generation ID to look up
+     * @return {string[][] | string} A single-row table or an error string
+     * @customfunction
+     */
+    function EYOH_GET_GENERATION_BY_ID(generationId) {
+        if (!generationId)
+            return "Please provide a generation ID";
+        try {
+            initApi();
+            const g = api.generations.getById(generationId);
+            if (!g) {
+                return "Error: Generation not found";
+            }
+            // Build URL strings
+            const genUrls = (g && g.urls && Array.isArray(g.urls.generations_url) && g.urls.generations_url.length > 0
+                ? g.urls.generations_url.join('\n')
+                : (g && g.public_url) || '') || '';
+            const uploads = g && g.urls && Array.isArray(g.urls.uploads) && g.urls.uploads.length > 0
+                ? g.urls.uploads.join('\n')
+                : '';
+            // Headers: [ID, Prompt, Model, Generations, Uploads]
+            const headers = ["ID", "Prompt", "Model", "Generations", "Uploads"];
+            const row = [
+                g.id || generationId || '',
+                g.prompt || '',
+                // Prefer explicit model field; fall back to generation_method if model is missing
+                g.model || g.model_name || '',
+                genUrls,
+                uploads
+            ];
+            return [headers, row];
+        }
+        catch (err) {
+            return "Error: " + err.message;
+        }
+    }
+    /**
+     * Enhance a prompt using Dheyo's prompt_enhancer.
+     * Returns only the enhanced prompt string so it fits in a single cell.
+     *
+     * @param {string} prompt The original prompt to enhance
+     * @param {string} [mediaType] Optional media type ("image" or "video"), defaults to "image"
+     * @return {string} The enhanced prompt or an error message
+     * @customfunction
+     */
+    function EYOH_ENHANCE_PROMPT(prompt, mediaType = "image") {
+        if (!prompt)
+            return "Please provide a prompt";
+        try {
+            initApi();
+            const body = {
+                prompt,
+                generation_type: "prompt-enhancement",
+                model: null,
+                upload_ids: [],
+                media_type: mediaType || "image",
+                trigger_words: null
+            };
+            // Wrap API call in try-catch to handle network errors gracefully
+            let result;
+            try {
+                result = api.generations.promptEnhancer(body);
+            }
+            catch (apiErr) {
+                // If API call fails, return a user-friendly message
+                const errorMsg = (apiErr === null || apiErr === void 0 ? void 0 : apiErr.message) || String(apiErr) || "Unknown error";
+                if (errorMsg.includes("timeout") || errorMsg.includes("timed out")) {
+                    return "Enhancement is taking longer than expected. Please try again in a moment.";
+                }
+                if (errorMsg.includes("401") || errorMsg.includes("Unauthorized")) {
+                    return "Authentication error. Please check your API token.";
+                }
+                if (errorMsg.includes("429") || errorMsg.includes("rate limit")) {
+                    return "Rate limit exceeded. Please wait a moment and try again.";
+                }
+                return `Enhancement failed: ${errorMsg}. Please try again.`;
+            }
+            // Extract enhanced prompt from response
+            const enhanced = (result &&
+                result.service_response &&
+                result.service_response.enhanced_prompt) ||
+                (result && typeof result === 'string' ? result : null) ||
+                "";
+            // Return enhanced prompt or original if enhancement failed
+            if (enhanced && enhanced.trim()) {
+                return enhanced;
+            }
+            // If no enhanced prompt but no error, return original with a note
+            return prompt;
+        }
+        catch (err) {
+            // Catch any other unexpected errors
+            const errorMsg = (err === null || err === void 0 ? void 0 : err.message) || String(err) || "Unknown error";
+            return `Error enhancing prompt: ${errorMsg}. Please try again.`;
+        }
+    }
+
+    /**
      * Get list of available models
      * @return {string[][]} Table of models
      * @customfunction
@@ -746,6 +842,7 @@ var GasEntry = (function (exports) {
             return [["Error", err.message]];
         }
     }
+
     /**
      * Get list of the authenticated user's sequences.
      * Returns a table with columns: [ID, Name, Description, Type, Created At, Updated At]
@@ -891,80 +988,7 @@ var GasEntry = (function (exports) {
             return "Error: " + err.message;
         }
     }
-    /**
-     * Get a single generation by ID.
-     * Returns a single-row table with columns:
-     * [ID, Prompt, Model, Generations, Uploads]
-     *
-     * @param {string} generationId The generation ID to look up
-     * @return {string[][] | string} A single-row table or an error string
-     * @customfunction
-     */
-    function EYOH_GET_GENERATION_BY_ID(generationId) {
-        if (!generationId)
-            return "Please provide a generation ID";
-        try {
-            initApi();
-            const g = api.generations.getById(generationId);
-            if (!g) {
-                return "Error: Generation not found";
-            }
-            // Build URL strings
-            const genUrls = (g && g.urls && Array.isArray(g.urls.generations_url) && g.urls.generations_url.length > 0
-                ? g.urls.generations_url.join('\n')
-                : (g && g.public_url) || '') || '';
-            const uploads = g && g.urls && Array.isArray(g.urls.uploads) && g.urls.uploads.length > 0
-                ? g.urls.uploads.join('\n')
-                : '';
-            // Headers: [ID, Prompt, Model, Generations, Uploads]
-            const headers = ["ID", "Prompt", "Model", "Generations", "Uploads"];
-            const row = [
-                g.id || generationId || '',
-                g.prompt || '',
-                // Prefer explicit model field; fall back to generation_method if model is missing
-                g.model || g.model_name || '',
-                genUrls,
-                uploads
-            ];
-            return [headers, row];
-        }
-        catch (err) {
-            return "Error: " + err.message;
-        }
-    }
-    /**
-     * Enhance a prompt using Dheyo's prompt_enhancer.
-     * Returns only the enhanced prompt string so it fits in a single cell.
-     *
-     * @param {string} prompt The original prompt to enhance
-     * @param {string} [mediaType] Optional media type ("image" or "video"), defaults to "image"
-     * @return {string} The enhanced prompt or an error message
-     * @customfunction
-     */
-    function EYOH_ENHANCE_PROMPT(prompt, mediaType = "image") {
-        if (!prompt)
-            return "Please provide a prompt";
-        try {
-            initApi();
-            const body = {
-                prompt,
-                generation_type: "prompt-enhancement",
-                model: null,
-                upload_ids: [],
-                media_type: mediaType || "image",
-                trigger_words: null
-            };
-            const result = api.generations.promptEnhancer(body);
-            const enhanced = (result &&
-                result.service_response &&
-                result.service_response.enhanced_prompt) ||
-                "";
-            return enhanced || prompt;
-        }
-        catch (err) {
-            return "Error: " + err.message;
-        }
-    }
+
     // --- MENU ACTIONS ---
     function onOpen() {
         SpreadsheetApp.getUi()
@@ -1001,13 +1025,6 @@ var GasEntry = (function (exports) {
             initApi();
             const sheet = SpreadsheetApp.getActiveSheet();
             const ui = SpreadsheetApp.getUi();
-            // 1. Confirmation
-            // const result = ui.alert(
-            //     'Show Generations',
-            //     'This will refresh the generations data and re-apply formatting. Continue?',
-            //     ui.ButtonSet.YES_NO
-            // );
-            // if (result !== ui.Button.YES) return;
             // 2. Fetch Data
             const generations = api.generations.list({ limit: 20 });
             if (!generations || !generations.generations) {
@@ -1095,12 +1112,6 @@ var GasEntry = (function (exports) {
                 headerRange.setFontSize(11);
                 // D. Borders (Grid lines)
                 range.setBorder(true, true, true, true, true, true, "#d9d9d9", SpreadsheetApp.BorderStyle.SOLID);
-                // E. Row Banding (Alternating Colors)
-                // Remove old banding just in case
-                // const bandings = sheet.getRange(1, 1, sheet.getMaxRows(), numCols).getBandings();
-                // bandings.forEach(b => b.remove());
-                // // Apply new banding
-                // range.applyRowBanding(SpreadsheetApp.BandingTheme.LIGHT_GREY);
             }
             ui.alert(`Refreshed ${generations.generations.length} generations!`);
         }
@@ -1174,6 +1185,7 @@ var GasEntry = (function (exports) {
     exports.EYOH_GET_SEQUENCES = EYOH_GET_SEQUENCES;
     exports.EYOH_GET_SEQUENCE_GENERATIONS = EYOH_GET_SEQUENCE_GENERATIONS;
     exports.generateImageAndShow = generateImageAndShow;
+    exports.initApi = initApi;
     exports.onOpen = onOpen;
     exports.refreshData = refreshData;
     exports.showGenerations = showGenerations;
